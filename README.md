@@ -8,6 +8,10 @@
 
 OPL Meta Agent helps agent developers turn a working goal into a design they can review and evaluate. It can also take over an existing agent and propose improvements based on real run evidence.
 
+- **Who it's for:** Domain agent authors and maintainers creating a new agent or refining an existing one.
+- **What goes in:** A target capability with acceptance criteria, or real run evidence showing where an existing agent fell short.
+- **What you get:** A reviewable `AgentBlueprint` and `EvalSpec`, or an evidence-backed `EvolutionProposal` whose candidate is built and tested in OPL Foundry.
+
 ## Design for evaluation
 
 When you start a new agent, OMA puts the goal, authority, stages, and evaluation criteria into a blueprint. For an existing agent, it looks at specific outcomes from a run and returns its diagnosis and a proposed revision for review. Existing knowledge and project documents stay with their owners.
@@ -18,10 +22,17 @@ Maintainers define the behavior they want and the criteria they will use to acce
 
 > “Take over this agent we already use. From this run, identify where it diverged from the goal and propose an improvement with evaluation criteria that will show whether it worked.”
 
-Install **OPL Meta Agent** from the OPL Software Center. Use `engineer-agent` to create, take over, or improve an agent. The example uses a request file you prepare and returns a Foundry run you can inspect.
+Install **[One Person Lab App](https://github.com/gaofeng21cn/one-person-lab-app/releases/latest)** first, then install **OPL Meta Agent** from the OPL Software Center. From your workspace, launch `engineer-agent` to create, take over, or improve an agent — no terminal setup required.
+
+<details>
+<summary>Developer / CLI equivalent (using a prepared request file)</summary>
+
+Run `engineer-agent` from your terminal to start an OPL Foundry run you can inspect:
 
 ```bash
 opl runway start --workspace <workspace_id> --title "Engineer agent" --goal engineer-agent
 ```
+
+</details>
 
 [Documentation](docs/README.md) · [Acceptance progress](docs/active/oma-ideal-state-gap-plan.md)
