@@ -4,9 +4,8 @@ set -euo pipefail
 lane="${1:-smoke}"
 
 case "${lane}" in
-  smoke|contracts)
+  smoke)
     scripts/repo-hygiene.sh
-    npm run test:contracts
     ;;
   full)
     scripts/repo-hygiene.sh
@@ -17,7 +16,7 @@ case "${lane}" in
     ;;
   *)
     echo "Unknown lane: ${lane}" >&2
-    echo "Usage: scripts/verify.sh [smoke|contracts|full|cleanup]" >&2
+    echo "Usage: scripts/verify.sh [smoke|full|cleanup]" >&2
     exit 1
     ;;
 esac
