@@ -15,12 +15,4 @@
 - 已完成计划移除执行步骤，历史通过 Git 追溯；不保留兼容页、旧接口别名或继续执行提示。
 - Markdown 检查只验证链接、引用、结构化元数据与生成投影完整性；内容正确性依据当前合同、调用者与实际验收证据判断，不用固定措辞或覆盖台账代替。
 
-<!-- CODEGRAPH_START -->
-## CodeGraph
-
-- 本仓库使用本地 `.codegraph/` 索引；该目录不得纳入 Git。
-- 定义、调用、影响范围和代码路径等结构检索优先使用 CodeGraph；字面文本检索使用 `rg`。
-- 索引缺失或过期时运行 `codegraph init .` 或 `codegraph sync .`。
-<!-- CODEGRAPH_END -->
-
 - 软件包发布统一使用 OPL OCI 流程和标准安装入口，不创建或保留独立 GitHub Release 页面及附件。共享规则由 Framework 的 docs/delivery/artifact-package-lifecycle-boundary.md 持有。
