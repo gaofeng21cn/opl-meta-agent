@@ -27,8 +27,7 @@
       "permission_or_credential_boundary",
       "explicit_human_decision",
       "authority_boundary_violation",
-      "irreversible_action_requires_authorization",
-      "identity_or_currentness_mismatch"
+      "irreversible_action_requires_authorization"
     ]
   },
   "stages": [
@@ -47,7 +46,6 @@
       "skill_refs": [
         "agent/professional_skills/oma-design-basis-architecture/SKILL.md"
       ],
-      "stage_quality_cycle_policy_ref": "contracts/stage_quality_cycle_policy.json#/stages/mission-intake",
       "knowledge_refs": [
         "agent/knowledge/opl-boundary-policy.md",
         "agent/knowledge/project-maturity-signals.md"
@@ -87,7 +85,6 @@
       "skill_refs": [
         "agent/professional_skills/oma-design-basis-architecture/SKILL.md"
       ],
-      "stage_quality_cycle_policy_ref": "contracts/stage_quality_cycle_policy.json#/stages/design-basis-admission",
       "knowledge_refs": [
         "agent/knowledge/transferable-agent-practices.md",
         "agent/knowledge/opl-boundary-policy.md"
@@ -128,7 +125,6 @@
       "skill_refs": [
         "agent/professional_skills/oma-target-assessment-eval-design/SKILL.md"
       ],
-      "stage_quality_cycle_policy_ref": "contracts/stage_quality_cycle_policy.json#/stages/target-agent-assessment",
       "knowledge_refs": [
         "agent/knowledge/project-maturity-signals.md",
         "agent/knowledge/opl-boundary-policy.md"
@@ -169,7 +165,6 @@
       "skill_refs": [
         "agent/professional_skills/oma-design-basis-architecture/SKILL.md"
       ],
-      "stage_quality_cycle_policy_ref": "contracts/stage_quality_cycle_policy.json#/stages/stage-architecture",
       "knowledge_refs": [
         "agent/knowledge/transferable-agent-practices.md",
         "agent/knowledge/opl-boundary-policy.md"
@@ -209,7 +204,6 @@
       "skill_refs": [
         "agent/professional_skills/oma-design-basis-architecture/SKILL.md"
       ],
-      "stage_quality_cycle_policy_ref": "contracts/stage_quality_cycle_policy.json#/stages/agent-blueprint-authoring",
       "knowledge_refs": [
         "agent/knowledge/opl-boundary-policy.md",
         "agent/knowledge/project-maturity-signals.md",
@@ -250,7 +244,6 @@
       "skill_refs": [
         "agent/professional_skills/oma-target-assessment-eval-design/SKILL.md"
       ],
-      "stage_quality_cycle_policy_ref": "contracts/stage_quality_cycle_policy.json#/stages/evaluation-design",
       "knowledge_refs": [
         "agent/knowledge/project-maturity-signals.md",
         "agent/knowledge/opl-boundary-policy.md",
@@ -289,7 +282,6 @@
       "skill_refs": [
         "agent/professional_skills/oma-evidence-diagnosis/SKILL.md"
       ],
-      "stage_quality_cycle_policy_ref": "contracts/stage_quality_cycle_policy.json#/stages/evidence-diagnosis",
       "knowledge_refs": [
         "agent/knowledge/evidence-learning-policy.md",
         "agent/knowledge/opl-boundary-policy.md"
@@ -331,7 +323,6 @@
       "skill_refs": [
         "agent/professional_skills/oma-evolution-proposal/SKILL.md"
       ],
-      "stage_quality_cycle_policy_ref": "contracts/stage_quality_cycle_policy.json#/stages/evolution-proposal",
       "knowledge_refs": [
         "agent/knowledge/evidence-learning-policy.md",
         "agent/knowledge/opl-boundary-policy.md"
