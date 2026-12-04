@@ -26,3 +26,8 @@ choose a scoped change and evaluation design can judge that change against the
 baseline. Recommend `stage-architecture`; route an unresolved mission or design
 basis decision to its owning Stage. Missing or conflicting baseline identity
 must be reported explicitly, never replaced with a guessed version.
+
+## v2.1 Elastic Minimal Slice & Inline Toolkit Audit
+
+- Consult `agent/knowledge/minimal_agent_exemplars.md` and enforce Progress First (`保下限、争上限、弹性开放`): zero unconsumed JSON governance contracts, zero local user-file SHA-256 edit locks, and zero hard coupling to optional external packages.
+- Execute `python3 scripts/oma_toolkit.py diagnose-repo` inline on existing repositories so every assessment is backed by deterministic zero-broken-ref verification.

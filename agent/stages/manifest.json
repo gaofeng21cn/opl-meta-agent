@@ -3,6 +3,24 @@
   "version": "opl-standard-agent-declarative-stage-manifest.v1",
   "target_domain_id": "agent_engineering",
   "owner": "agent_engineering",
+  "execution_tracks": {
+    "express_minimal_slice": [
+      "target-agent-assessment",
+      "agent-blueprint-authoring",
+      "evidence-diagnosis",
+      "evolution-proposal"
+    ],
+    "full_meta_lifecycle": [
+      "mission-intake",
+      "design-basis-admission",
+      "target-agent-assessment",
+      "stage-architecture",
+      "agent-blueprint-authoring",
+      "evaluation-design",
+      "evidence-diagnosis",
+      "evolution-proposal"
+    ]
+  },
   "progress_first_policy": {
     "semantic_route_decision_owner": "decisive_codex_attempt",
     "stage_transition_materialization_owner": "opl_stage_run_controller",
@@ -34,6 +52,7 @@
     {
       "stage_id": "mission-intake",
       "stage_kind": "intake",
+      "role": "producer",
       "title": "Mission intake",
       "display_names": {
         "en-US": "Mission intake",
@@ -48,7 +67,8 @@
       ],
       "knowledge_refs": [
         "agent/knowledge/opl-boundary-policy.md",
-        "agent/knowledge/project-maturity-signals.md"
+        "agent/knowledge/project-maturity-signals.md",
+        "agent/knowledge/minimal_agent_exemplars.md"
       ],
       "quality_gate_refs": [
         "agent/quality_gates/foundry-provider-output.md"
@@ -76,6 +96,7 @@
     {
       "stage_id": "design-basis-admission",
       "stage_kind": "source_preparation",
+      "role": "producer",
       "title": "Design basis admission",
       "display_names": {
         "en-US": "Design basis admission",
@@ -90,7 +111,8 @@
       ],
       "knowledge_refs": [
         "agent/knowledge/transferable-agent-practices.md",
-        "agent/knowledge/opl-boundary-policy.md"
+        "agent/knowledge/opl-boundary-policy.md",
+        "agent/knowledge/minimal_agent_exemplars.md"
       ],
       "quality_gate_refs": [
         "agent/quality_gates/foundry-provider-output.md"
@@ -119,6 +141,7 @@
     {
       "stage_id": "target-agent-assessment",
       "stage_kind": "review",
+      "role": "reviewer",
       "title": "Target Agent assessment",
       "display_names": {
         "en-US": "Target Agent assessment",
@@ -133,7 +156,8 @@
       ],
       "knowledge_refs": [
         "agent/knowledge/project-maturity-signals.md",
-        "agent/knowledge/opl-boundary-policy.md"
+        "agent/knowledge/opl-boundary-policy.md",
+        "agent/knowledge/minimal_agent_exemplars.md"
       ],
       "quality_gate_refs": [
         "agent/quality_gates/foundry-provider-output.md"
@@ -162,6 +186,7 @@
     {
       "stage_id": "stage-architecture",
       "stage_kind": "planning",
+      "role": "producer",
       "title": "Stage architecture",
       "display_names": {
         "en-US": "Stage architecture",
@@ -176,7 +201,8 @@
       ],
       "knowledge_refs": [
         "agent/knowledge/transferable-agent-practices.md",
-        "agent/knowledge/opl-boundary-policy.md"
+        "agent/knowledge/opl-boundary-policy.md",
+        "agent/knowledge/minimal_agent_exemplars.md"
       ],
       "quality_gate_refs": [
         "agent/quality_gates/foundry-provider-output.md"
@@ -204,6 +230,7 @@
     {
       "stage_id": "agent-blueprint-authoring",
       "stage_kind": "creation",
+      "role": "producer",
       "title": "AgentBlueprint authoring",
       "display_names": {
         "en-US": "AgentBlueprint authoring",
@@ -219,7 +246,8 @@
       "knowledge_refs": [
         "agent/knowledge/opl-boundary-policy.md",
         "agent/knowledge/project-maturity-signals.md",
-        "agent/knowledge/transferable-agent-practices.md"
+        "agent/knowledge/transferable-agent-practices.md",
+        "agent/knowledge/minimal_agent_exemplars.md"
       ],
       "quality_gate_refs": [
         "agent/quality_gates/foundry-provider-output.md"
@@ -247,6 +275,7 @@
     {
       "stage_id": "evaluation-design",
       "stage_kind": "planning",
+      "role": "producer",
       "title": "Evaluation design",
       "display_names": {
         "en-US": "Evaluation design",
@@ -262,7 +291,8 @@
       "knowledge_refs": [
         "agent/knowledge/project-maturity-signals.md",
         "agent/knowledge/opl-boundary-policy.md",
-        "agent/knowledge/transferable-agent-practices.md"
+        "agent/knowledge/transferable-agent-practices.md",
+        "agent/knowledge/minimal_agent_exemplars.md"
       ],
       "quality_gate_refs": [
         "agent/quality_gates/foundry-provider-output.md"
@@ -288,6 +318,7 @@
     {
       "stage_id": "evidence-diagnosis",
       "stage_kind": "review",
+      "role": "reviewer",
       "title": "Evidence diagnosis",
       "display_names": {
         "en-US": "Evidence diagnosis",
@@ -302,7 +333,8 @@
       ],
       "knowledge_refs": [
         "agent/knowledge/evidence-learning-policy.md",
-        "agent/knowledge/opl-boundary-policy.md"
+        "agent/knowledge/opl-boundary-policy.md",
+        "agent/knowledge/minimal_agent_exemplars.md"
       ],
       "quality_gate_refs": [
         "agent/quality_gates/foundry-provider-output.md"
@@ -332,6 +364,7 @@
     {
       "stage_id": "evolution-proposal",
       "stage_kind": "revision",
+      "role": "producer",
       "title": "EvolutionProposal authoring",
       "display_names": {
         "en-US": "EvolutionProposal authoring",
@@ -346,7 +379,8 @@
       ],
       "knowledge_refs": [
         "agent/knowledge/evidence-learning-policy.md",
-        "agent/knowledge/opl-boundary-policy.md"
+        "agent/knowledge/opl-boundary-policy.md",
+        "agent/knowledge/minimal_agent_exemplars.md"
       ],
       "quality_gate_refs": [
         "agent/quality_gates/foundry-provider-output.md"

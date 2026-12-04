@@ -85,3 +85,7 @@ evaluation-design completes the embedded `EvalSpec` and returns the final
 operation output. The draft is usable when its action-to-output paths and content
 are coherent enough to evaluate. Do not return file operations, runtime
 instructions, or a qualification claim.
+
+## v2.1 Elastic Minimal Slice & Inline Toolkit Audit
+
+- Consult `agent/knowledge/minimal_agent_exemplars.md` and enforce Progress First (`保下限、争上限、弹性开放`): every target blueprint must guarantee a zero-dependency L0 floor (Golden Exemplars + stdlib inline micro-verifier), source-agnostic L1 open workspace slots, and opportunistic L2 enhancements without hard external package locks.

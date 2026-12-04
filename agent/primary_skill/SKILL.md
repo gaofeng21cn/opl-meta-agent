@@ -57,6 +57,8 @@ The ordinary hosted entry runs through Framework v2 Runway (`opl runway start --
 - `contracts/foundry_provider.json`
 - `contracts/foundry_protocol_fixture_manifest.json`
 - `agent/stages/manifest.json`
+- `agent/knowledge/minimal_agent_exemplars.md`
+- `scripts/oma_toolkit.py`
 
 ## Source-Owned Knowledge And Memory
 
@@ -80,3 +82,8 @@ accepts the evidence and scope. Propose updates to that source using Framework's
 version-bound writeback mechanism; do not put private bodies or local source
 bindings in the distributable package. Framework owns mechanical resolution,
 snapshots and receipts; owners retain meaning, acceptance and canonical bodies.
+
+## Elastic Execution Tracks & Toolkit Floor (v2.1)
+
+- **Express Minimal Slice Track (`express_minimal_slice`)**: For rapid agent scaffolding, health auditing, or targeted evolution, run `target-agent-assessment` -> `agent-blueprint-authoring` -> `evidence-diagnosis` -> `evolution-proposal` directly using `scripts/oma_toolkit.py` and `agent/knowledge/minimal_agent_exemplars.md`.
+- **Full Meta Lifecycle Track (`full_meta_lifecycle`)**: Run all 8 stages when full domain onboarding and evaluation-suite design are requested.
