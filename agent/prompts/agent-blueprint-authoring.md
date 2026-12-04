@@ -86,6 +86,9 @@ operation output. The draft is usable when its action-to-output paths and conten
 are coherent enough to evaluate. Do not return file operations, runtime
 instructions, or a qualification claim.
 
-## v2.1 Elastic Minimal Slice & Inline Toolkit Audit
+## v2.3 Zero-Touch Open Base & Guest SDK Reuse
 
-- Consult `agent/knowledge/minimal_agent_exemplars.md` and enforce Progress First (`保下限、争上限、弹性开放`): every target blueprint must guarantee a zero-dependency L0 floor (Golden Exemplars + stdlib inline micro-verifier), source-agnostic L1 open workspace slots, and opportunistic L2 enhancements without hard external package locks.
+- Consult `agent/knowledge/minimal_agent_exemplars.md` and enforce Floor-Ceiling Elastic Openness (`保下限、争上限、保持弹性和开放`):
+  1. **Zero-Touch Self-Description**: Ensure every target Agent design carries bilingual `name`, `summary`, `routing_summary`, `default_prompts`, `home_shortcuts`, and a magic-verified raster `icon` (`<= 256 KB`) so `opld` and OPL Studio mount the seat, inline icon, and starter card with zero host code edits.
+  2. **Carrier-Agnostic Stages & Generic Skill Composition**: Bind cross-package skills via `dependency_skill_ids` (never deprecated `scholar_skill_ids`) and never hardcode `executor` or `model` inside stage manifests.
+  3. **Reuse Guest SDK & Mature Modules**: Delegate workspace-contained IO, atomic JSON, file locks, frontmatter parsing, and action envelopes to `opld`-injected `opl_client.helpers` (Python) or `@opl/guest-sdk` (Node) with L0 stdlib fallback—never design private `opl_framework` copies or custom SDK pathfinders. Delegate OS/CUA privileges through external MCP contracts rather than embedding hardware drivers inside domain packages.
