@@ -174,6 +174,24 @@ def diagnose_repo(repo_root: Path) -> dict[str, Any]:
         return {"ok": False, "repo": str(repo_root), "error": "missing_opl_package_json"}
 
     pkg = json.loads(pkg_file.read_text(encoding="utf-8"))
+    if pkg.get("schema_version") != "opl.package.v2":
+        findings.append(
+            {
+                "severity": "error",
+                "code": "legacy_or_invalid_package_schema_version",
+                "detail": f"Expected schema_version='opl.package.v2', got {pkg.get('schema_version')!r}",
+            }
+        )
+    identity = pkg.get("identity") or {}
+    for req_field in ("id", "version", "intent"):
+        if not identity.get(req_field):
+            findings.append(
+                {
+                    "severity": "error",
+                    "code": f"missing_identity_{req_field}",
+                    "detail": f"opl-package.json identity.{req_field} is required by opl.package.v2 contract",
+                }
+            )
     provides = pkg.get("provides") or {}
 
     # 1. Check bare GUI-hostile node/python3 launchers in opl-package.json
