@@ -54,10 +54,8 @@ The ordinary hosted entry runs through Framework v2 Runway (`opl runway start --
 
 ## References
 
-- `contracts/action_catalog.json`
 - `contracts/foundry_provider.json`
 - `contracts/foundry_protocol_fixture_manifest.json`
-- `contracts/stage_quality_cycle_policy.json`
 - `agent/stages/manifest.json`
 
 ## Source-Owned Knowledge And Memory
@@ -66,7 +64,7 @@ Use Framework knowledge preparation and explicit context reading with the
 authorized workspace and project. The hosted StageRun binds one snapshot for
 producer, reviewer and repair roles. Cite stable knowledge IDs, scope, content
 kind and consumed versions. Product methods are indexed by
-`contracts/durable_knowledge_catalog.json`; private owner, topic and project
+`agent/stages/manifest.json`; private owner, topic and project
 knowledge comes from authorized sources, including an existing Markdown library
 or ordinary workspace documents. These source modes can coexist and do not need
 intermediate editable copies.
