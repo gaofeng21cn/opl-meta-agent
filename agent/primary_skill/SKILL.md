@@ -83,7 +83,7 @@ version-bound writeback mechanism; do not put private bodies or local source
 bindings in the distributable package. Framework owns mechanical resolution,
 snapshots and receipts; owners retain meaning, acceptance and canonical bodies.
 
-## Elastic Execution Tracks & Toolkit Floor (v2.1)
+## Elastic Execution Tracks & v2.3 Open-Base Toolkit
 
-- **Express Minimal Slice Track (`express_minimal_slice`)**: For rapid agent scaffolding, health auditing, or targeted evolution, run `target-agent-assessment` -> `agent-blueprint-authoring` -> `evidence-diagnosis` -> `evolution-proposal` directly using `scripts/oma_toolkit.py` and `agent/knowledge/minimal_agent_exemplars.md`.
-- **Full Meta Lifecycle Track (`full_meta_lifecycle`)**: Run all 8 stages when full domain onboarding and evaluation-suite design are requested.
+- **Express Minimal Slice Track (`express_minimal_slice`)**: For rapid agent scaffolding, v2.3 open-base conformance auditing, or targeted evolution, run `target-agent-assessment` -> `agent-blueprint-authoring` -> `evidence-diagnosis` -> `evolution-proposal` directly using `scripts/oma_toolkit.py` (`--runtime python|node --output <dir>`) and `agent/knowledge/minimal_agent_exemplars.md`.
+- **Full Meta Lifecycle Track (`full_meta_lifecycle`)**: Run all 8 stages when full domain onboarding, zero-touch Studio surface design, Guest SDK reuse verification, and evaluation-suite design are requested.
