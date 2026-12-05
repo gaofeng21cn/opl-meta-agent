@@ -50,7 +50,13 @@
     ]
   },
   "dependencies": {
-    "opl_base": "^2.0.0"
+    "opl_base": "^2.0.0",
+    "runtimes": [
+      {
+        "name": "python",
+        "version": ">=3.11"
+      }
+    ]
   },
   "provides": {
     "agent": {
