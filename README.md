@@ -16,6 +16,14 @@ OPL Meta Agent helps agent developers turn a working goal into a design they can
 - **What goes in:** A target capability with acceptance criteria, or real run evidence showing where an existing agent fell short.
 - **What you get:** A reviewable `AgentBlueprint` and `EvalSpec`, or an evidence-backed `EvolutionProposal` whose candidate is built and tested in OPL Foundry.
 
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/branding/opl-meta-agent-overview-dark.png" />
+    <source media="(prefers-color-scheme: light)" srcset="assets/branding/opl-meta-agent-overview.png" />
+    <img src="assets/branding/opl-meta-agent-overview.png" alt="OPL Meta Agent workflow overview" width="100%" />
+  </picture>
+</p>
+
 ## Design for evaluation
 
 When you start a new agent, OMA puts the goal, authority, stages, and evaluation criteria into a blueprint. For an existing agent, it looks at specific outcomes from a run and returns its diagnosis and a proposed revision for review. Existing knowledge and project documents stay with their owners.

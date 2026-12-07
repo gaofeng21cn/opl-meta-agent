@@ -16,6 +16,14 @@ OPL Meta Agent 帮智能体开发者把一个工作目标变成可审阅、可�
 - **输入内容：** 目标能力与验收标准，或既有智能体在真实运行中偏离目标的运行证据。
 - **交付成果：** 可审阅的 `AgentBlueprint` 与 `EvalSpec`，或基于证据的 `EvolutionProposal`，随后交由 OPL Foundry 构建候选并开展独立评测。
 
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/branding/opl-meta-agent-overview-dark.png" />
+    <source media="(prefers-color-scheme: light)" srcset="assets/branding/opl-meta-agent-overview.png" />
+    <img src="assets/branding/opl-meta-agent-overview.png" alt="OPL Meta Agent 工作流总览" width="100%" />
+  </picture>
+</p>
+
 ## 让设计经得起评测
 
 新建智能体时，OMA 把目标、权限、工作阶段和评测条件写进蓝图。改进已有智能体时，它从具体的运行结果找出差距，将判断依据和改进建议交给维护者审阅。既有知识和项目资料继续由原负责人维护。
