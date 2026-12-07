@@ -1,8 +1,8 @@
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/branding/opl-meta-agent-logo-dark.png" />
-    <source media="(prefers-color-scheme: light)" srcset="assets/branding/opl-meta-agent-logo.png" />
-    <img src="assets/branding/opl-meta-agent-logo.png" alt="OPL Meta Agent logo" width="132" />
+    <source media="(prefers-color-scheme: dark)" srcset="assets/branding/opl-meta-agent-logo-dark.webp" />
+    <source media="(prefers-color-scheme: light)" srcset="assets/branding/opl-meta-agent-logo.webp" />
+    <img src="assets/branding/opl-meta-agent-logo.webp" alt="OPL Meta Agent logo" width="132" decoding="async" />
   </picture>
 </p>
 
@@ -18,9 +18,9 @@ OPL Meta Agent helps agent developers turn a working goal into a design they can
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/branding/opl-meta-agent-overview-dark.png" />
-    <source media="(prefers-color-scheme: light)" srcset="assets/branding/opl-meta-agent-overview.png" />
-    <img src="assets/branding/opl-meta-agent-overview.png" alt="OPL Meta Agent workflow overview" width="100%" />
+    <source media="(prefers-color-scheme: dark)" srcset="assets/branding/opl-meta-agent-overview-dark.webp" />
+    <source media="(prefers-color-scheme: light)" srcset="assets/branding/opl-meta-agent-overview.webp" />
+    <img src="assets/branding/opl-meta-agent-overview.webp" alt="OPL Meta Agent workflow overview" width="100%" decoding="async" loading="lazy" />
   </picture>
 </p>
 
