@@ -9,12 +9,12 @@
       "en-US": "OPL Meta Agent"
     },
     "summary": {
-      "en-US": "OPL agent design, review, takeover, and evolution.",
-      "zh-CN": "OPL 智能体的设计、评审、接管与演进。"
+      "zh-CN": "专属智能体与工作流设计、评测诊断、迭代优化与版本管理。",
+      "en-US": "Custom agent and workflow design, benchmark diagnosis, iterative refinement, and release management."
     },
     "description": {
-      "en-US": "Provides OMA design and diagnosis semantics while OPL owns materialization, evaluation, versions, activation, and rollback.",
-      "zh-CN": "提供 OMA 的设计和诊断语义，OPL 负责物化、评测、版本、激活和回滚。"
+      "zh-CN": "专属智能体与工作流设计、评测诊断、迭代优化与版本管理。",
+      "en-US": "Custom agent and workflow design, benchmark diagnosis, iterative refinement, and release management."
     },
     "publisher": "one-person-lab",
     "license": "Apache-2.0",
@@ -28,11 +28,12 @@
       "agent-engineering"
     ],
     "routing_summary": {
-      "en-US": "Create, take over, or improve an Agent through OPL Foundry.",
-      "zh-CN": "通过 OPL Foundry 创建、接管或改进智能体。"
+      "zh-CN": "将专业工作方法沉淀为可复用的智能体与技能包，支持评测诊断与持续迭代。",
+      "en-US": "Turn domain workflows into reusable OPL agents and skill packages with benchmark diagnosis and iterative evolution."
     },
     "default_prompts": [
-      "Use OMA to create, take over, or improve an OPL-compatible Agent through engineer-agent."
+      "梳理我们团队的现有业务流程，设计一份可评测、可复用的专属智能体方案。",
+      "诊断当前智能体在真实任务中的表现短板，并给出迭代改进与评测建议。"
     ],
     "home_shortcuts": [
       {
