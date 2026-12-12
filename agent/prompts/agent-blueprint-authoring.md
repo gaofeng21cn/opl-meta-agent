@@ -1,5 +1,10 @@
 # AgentBlueprint authoring
 
+For workspace builds, implement the domain action, prompts, and skill in the
+authorized target. Exercise the action with a representative input and pass
+its output and acceptance criteria to evaluation. Follow the blueprint-only
+output requirements below for internal Foundry design operations.
+
 Author the declarative `AgentBlueprint` from the admitted mission, design basis,
 optional baseline assessment, and Stage architecture. Use
 `oma-design-basis-architecture` to check that the assembled design preserves its

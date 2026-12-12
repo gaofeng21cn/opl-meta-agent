@@ -10,11 +10,11 @@
 
 <h1 align="center">OPL Meta Agent</h1>
 
-OPL Meta Agent 帮智能体开发者把一个工作目标变成可审阅、可评测的设计，也可以接手既有智能体，依据真实运行证据提出下一版改进。
+OPL Meta Agent（OMA）是 OPL 的智能体开发、接管与持续进化母机：既能从一句话需求、既有仓库或线上失败反馈出发，自主完成设计、实现、真实业务样例评测与回归修复，也为 OPL Foundry 提供标准的 `AgentBlueprint`、`EvalSpec` 与 `EvolutionProposal` 语义协议。
 
-- **适用对象：** 正在设计新智能体或持续改进既有智能体的领域智能体作者与维护者。
-- **输入内容：** 目标能力与验收标准，或既有智能体在真实运行中偏离目标的运行证据。
-- **交付成果：** 可审阅的 `AgentBlueprint` 与 `EvalSpec`，或基于证据的 `EvolutionProposal`，随后交由 OPL Foundry 构建候选并开展独立评测。
+- **适用对象：** 需要新建领域智能体、无损接管已有仓库，或依据真实使用反馈持续改进智能体的作者与维护者。
+- **输入内容：** 一句话业务目标、待接管的既有智能体目录，或智能体在真实任务中漏提/出错的反馈。
+- **交付成果：** 经过真实业务样例验证、立即可用的 `opl.package.v2` 智能体（或无退化的演进候选版本），以及配套的 Foundry 行为评测证据与协议对象。
 
 <p align="center">
   <picture>
@@ -24,25 +24,37 @@ OPL Meta Agent 帮智能体开发者把一个工作目标变成可审阅、可�
   </picture>
 </p>
 
-## 让设计经得起评测
+## 以真实业务结果为完成标准
 
-新建智能体时，OMA 把目标、权限、工作阶段和评测条件写进蓝图。改进已有智能体时，它从具体的运行结果找出差距，将判断依据和改进建议交给维护者审阅。既有知识和项目资料继续由原负责人维护。
+在授权工作区中，OMA 根据业务样例编写代码、提示词和技能。接管已有项目时，`adopt-repo` 补齐缺失项并保留用户修改。改进智能体时，模型先复现问题，再修改实现，用原有用例和新增样例复测。[设计和执行的分工](docs/architecture.md)
 
-维护者确定要实现的行为和验收标准。OMA 交付智能体蓝图或改进提案。OPL Foundry 根据设计生成候选实现、执行独立评测并保存结果，给维护者提供决定是否激活或继续修改的依据。[设计和执行的分工](docs/architecture.md)
+`verify-agent` 运行测试并报告失败原因。严格模式要求有实际输出断言。命令、动作或运行探针失败时，总分达标也不能通过。本地评测与独立评审分别记录，未执行的评审标为 `not_run`。
 
-## 从一个智能体开始
+## 从一句话开始
 
-> “接手这个已经在用的智能体。根据这次运行结果，找出它在哪一步偏离目标，给我一版改进提案和能验证它的评测条件。”
+> “帮我接管这个会议纪要智能体仓库，复现它漏提负责人和截止日期的问题，完成修复并用回归样例证明没有退化。”
 
-请先安装 **[One Person Lab App](https://github.com/gaofeng21cn/one-person-lab-app/releases/latest)**，再从 OPL 软件中心安装 **OPL Meta Agent**。在工作区中直接发起 `engineer-agent`，即可选择新建、接手或改进智能体，无需配置命令行。
+请先安装 **[One Person Lab App](https://github.com/gaofeng21cn/one-person-lab-app/releases/latest)**，再从 OPL 软件中心安装 **OPL Meta Agent**。在工作区点击「构建与迭代智能体」（`engineer-agent`），直接用自然语言描述需求即可。
 
 <details>
-<summary>开发者 / CLI 等效用法（使用自己准备的请求文件）</summary>
+<summary>开发者 / CLI 等效用法（弹性任务轨道与 Foundry 真实行为评测）</summary>
 
-也可以在终端直接调用 `engineer-agent`，发起可查询的 OPL Foundry 运行：
+开发环境需要 Node.js 和 Python 3.11 或更新版本。工具箱可以使用同级的 `one-person-lab` 源码仓库或已安装的 Foundry 扩展。也可以将 `OPL_FRAMEWORK_ROOT` 指向 Framework 源码根目录。评测会执行目标项目中的命令，请使用已授权的可信仓库。
+
+在支持快捷入口的 Framework 上，可以使用以下命令。
 
 ```bash
+# 快捷入口启动（自动绑定 --agent oma）
 opl runway start --workspace <workspace_id> --title "Engineer agent" --goal engineer-agent
+
+# 一句话新建 / 接管 / 改进（自动按任务类型匹配精简执行轨道，无需跑满全部八个阶段）
+opl runway start --workspace <workspace_id> --agent oma --title "新建会议纪要智能体" --goal "帮我做一个提取会议纪要负责人、截止日期和待办事项的智能体"
+opl runway start --workspace <workspace_id> --agent oma --track express_improve --title "修复漏提问题" --goal "最近这个智能体总是漏掉重要信息，复现并修复"
+
+# 一站式仓库诊断、真实业务行为评测与基线回归对比（需已链接/安装 opl-foundry 扩展）
+python3 scripts/oma_toolkit.py verify-agent --repo <target_agent_dir> --require-behavioral-cases
+opl foundry eval <target_agent_dir>
+opl foundry compare --baseline <baseline_dir> --candidate <candidate_dir>
 ```
 
 </details>

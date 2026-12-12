@@ -7,6 +7,14 @@ Machine boundary: Human-readable ownership and protocol flow. Machine truth live
 
 ## Ownership
 
+The workspace entry and the internal provider operations have distinct outputs.
+In an authorized workspace, `engineer-agent` may edit the target, run its cases
+and repair failures. The model performs the edit. `verify-agent` reports the
+observed results and compares them with a preserved baseline. The provider
+ownership rules below apply to Foundry `design` and `diagnose` requests.
+Local CLI evidence records missing independent review as `not_run`. A local
+qualification alone cannot establish owner acceptance or activation.
+
 OMA owns the Agent-engineering semantics: intent interpretation, design basis,
 `AgentBlueprint`, `EvalSpec`, evidence diagnosis, and `EvolutionProposal`.
 

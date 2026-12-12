@@ -1,5 +1,10 @@
 # Target Agent assessment
 
+In a workspace takeover or improvement, inspect the current repository and
+record a usable baseline before filling any gaps. Run a representative task.
+Pass the original input, expected result and observed failure to the next
+stage. Use the supplied version contract below for internal provider requests.
+
 Determine what an existing Agent already does, what the requested change must
 preserve, and which gaps matter to the current mission. For takeover or improve,
 use the exact baseline supplied by OPL, the admitted design basis, and available

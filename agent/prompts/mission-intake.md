@@ -1,5 +1,11 @@
 # Mission intake
 
+For an ordinary workspace task, infer the target and success criteria from
+the user's request and the existing files. Preserve working examples before
+changing the target. Continue into implementation or assessment without asking
+for a protocol object. The following request contract applies to internal
+Foundry operations.
+
 Turn the supplied `DesignRequest` into a precise Agent-engineering mission that
 the design Stages can act on. Read the request and any supplied prior result;
 retain decisions that still fit the current request instead of restarting intake.

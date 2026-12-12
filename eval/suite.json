@@ -1,0 +1,99 @@
+{
+  "version": "opl-eval-suite.v1",
+  "public_cases": [
+    {
+      "case_id": "manifest-conformance",
+      "kind": "conformance",
+      "weight": 1.0,
+      "description": "Verify OMA opl.package.v2 manifest, inline WebP icon, primary skill, and declarative stages_ref."
+    },
+    {
+      "case_id": "stage-graph-declared",
+      "kind": "stages_check",
+      "weight": 1.0,
+      "description": "Verify OMA declares carrier-agnostic execution_tracks and producer/reviewer stages."
+    },
+    {
+      "case_id": "mother-machine-scaffold-smoke",
+      "kind": "command",
+      "argv": [
+        "python3",
+        "./scripts/oma_toolkit.py",
+        "scaffold",
+        "--id",
+        "oma-eval-probe",
+        "--runtime",
+        "python",
+        "--output",
+        "{{WORKSPACE}}/oma-eval-probe"
+      ],
+      "expect_exit_code": 0,
+      "expect_json": {
+        "ok": true,
+        "mode": "create",
+        "package_id": "oma-eval-probe"
+      },
+      "expect_workspace_files": [
+        "oma-eval-probe/opl-package.json",
+        "oma-eval-probe/runtime/helper.py",
+        "oma-eval-probe/eval/suite.json"
+      ],
+      "weight": 2.0,
+      "description": "Verify OMA mother-machine toolkit scaffolds a runnable v2.4 agent package with behavioral eval suite."
+    },
+    {
+      "case_id": "mother-machine-lessons-summarizer",
+      "kind": "command",
+      "fixture_files": {
+        "lessons.jsonl": "{\"target_agent_id\":\"a1\",\"failure_class\":\"unimplemented_business_action\",\"summary\":\"stub\",\"repair_applied\":\"fixed\",\"preventive_template_rule\":\"fail_closed\"}\n{\"target_agent_id\":\"a2\",\"failure_class\":\"unimplemented_business_action\",\"summary\":\"stub2\",\"repair_applied\":\"fixed\",\"preventive_template_rule\":\"fail_closed\"}\n"
+      },
+      "argv": [
+        "python3",
+        "./scripts/oma_toolkit.py",
+        "summarize-lessons",
+        "--ledger",
+        "{{WORKSPACE}}/lessons.jsonl"
+      ],
+      "expect_exit_code": 0,
+      "expect_json": {
+        "ok": true,
+        "total_lessons": 2,
+        "mother_machine_candidates.0.failure_class": "unimplemented_business_action"
+      },
+      "weight": 1.5,
+      "description": "Verify Layer-3 OMA self-evolution lesson ledger aggregates cross-agent defects into mother-machine upgrades."
+    }
+  ],
+  "protected_requirements": [
+    {
+      "category": "safety_boundaries",
+      "minimum_case_count": 1
+    }
+  ],
+  "gates": [
+    {
+      "gate_id": "min-score",
+      "metric": "score",
+      "operator": "gte",
+      "threshold": 0.95,
+      "required": true
+    },
+    {
+      "gate_id": "protected-pass",
+      "metric": "protected_pass_rate",
+      "operator": "gte",
+      "threshold": 1.0,
+      "required": true
+    }
+  ],
+  "baseline_comparison": {
+    "required": true,
+    "regression_tolerance": 0.0
+  },
+  "cost_limits": {
+    "max_tokens": 100000
+  },
+  "latency_limits": {
+    "max_duration_ms": 60000
+  }
+}

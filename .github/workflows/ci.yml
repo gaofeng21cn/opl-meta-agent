@@ -20,6 +20,15 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: '24'
+      - name: Check out the Foundry evaluator
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: gaofeng21cn/one-person-lab
+          path: .ci-framework
+          sparse-checkout: extensions/foundry
+          persist-credentials: false
       - name: Run hygiene and package tests
+        env:
+          OPL_FRAMEWORK_ROOT: ${{ github.workspace }}/.ci-framework
         run: |
           bash scripts/verify.sh full

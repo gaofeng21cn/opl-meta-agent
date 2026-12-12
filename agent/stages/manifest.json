@@ -4,9 +4,39 @@
   "target_domain_id": "agent_engineering",
   "owner": "agent_engineering",
   "execution_tracks": {
-    "express_minimal_slice": [
-      "target-agent-assessment",
+    "express_create": [
+      "mission-intake",
       "agent-blueprint-authoring",
+      "evaluation-design"
+    ],
+    "express_takeover": [
+      "mission-intake",
+      "target-agent-assessment",
+      "evaluation-design"
+    ],
+    "express_improve": [
+      "target-agent-assessment",
+      "evidence-diagnosis",
+      "evolution-proposal"
+    ],
+    "express_fix": [
+      "evidence-diagnosis",
+      "evolution-proposal"
+    ],
+    "express_minimal_slice": [
+      "mission-intake",
+      "stage-architecture",
+      "agent-blueprint-authoring",
+      "evaluation-design"
+    ],
+    "foundry_design": [
+      "mission-intake",
+      "design-basis-admission",
+      "stage-architecture",
+      "agent-blueprint-authoring",
+      "evaluation-design"
+    ],
+    "foundry_diagnose": [
       "evidence-diagnosis",
       "evolution-proposal"
     ],

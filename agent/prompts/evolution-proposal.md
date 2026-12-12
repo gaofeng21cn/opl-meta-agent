@@ -1,5 +1,10 @@
 # EvolutionProposal authoring
 
+When the user requested a workspace fix, use the diagnosis to change the
+owning implementation or prompt, keep a regression case, and verify against
+the original baseline. Report concrete outputs and remaining failures. Use
+the following proposal format only for the internal Foundry diagnosis operation.
+
 Turn the evidence-bound diagnosis into the smallest admissible improvement, or
 an exact no-change proposal. Read the supplied request, current blueprint,
 `EvidenceBundle`, and root-cause analysis. Use `oma-evolution-proposal` to choose

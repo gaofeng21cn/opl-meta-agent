@@ -1,5 +1,11 @@
 # Evaluation design
 
+For a user-requested workspace build or takeover, run the target with real
+inputs and check the expected output. Add a regression case for a reproduced
+failure, repair the implementation, and rerun retained cases against the
+baseline. Report observed results and any missing evidence. The protocol-only
+instructions below apply to an internal Foundry design request.
+
 Complete the blueprint's `EvalSpec` so independent OPL evaluation can determine
 whether the Agent meets the mission. Read the acceptance criteria, blueprint and
 its content artifacts, baseline obligations when applicable, and any accepted

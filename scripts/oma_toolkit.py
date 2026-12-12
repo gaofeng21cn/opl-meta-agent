@@ -1,26 +1,42 @@
 #!/usr/bin/env python3
-"""OPL Meta Agent (OMA) Operational Toolkit (v2.3 Zero-Touch Open Base).
+"""OPL Meta Agent (OMA) Operational Toolkit (v2.4 Autonomous Closed-Loop Edition).
 
-Provides deterministic scaffolding and repository diagnosis backing OMA's blueprint
-and evolution workflow:
-1. `scaffold`: Materializes a Foundry-v2 & Studio zero-touch compliant OPL package
-   (self-describing seat/starter metadata, <=256KB magic-verified PNG icon,
-   carrier-agnostic declarative stage manifest with `dependency_skill_ids`,
-   dual-language Guest SDK contribution handler with stdlib floor, and eval suite).
-2. `diagnose-repo`: Audits an existing OPL package repository for broken path refs,
-   deprecated `scholar_skill_ids`, hardcoded stage carriers/models, missing Studio
-   zero-touch metadata, oversized/invalid inline icons, forbidden `plugins/` mirrors,
-   duplicated framework wheels, bare GUI-hostile binaries, and Anti-Pattern G locks.
+Provides deterministic scaffolding, non-destructive repository takeover, deep runtime &
+behavioral diagnosis, closed-loop behavioral verification, and 3-tier self-evolution
+lesson tracking backing OMA's agent-engineering workflow:
+1. `scaffold`: Materializes or non-destructively complements (`--mode create|complement`)
+   a Foundry-v2 & Studio zero-touch compliant OPL package. Protects existing user files by
+   default unless `--force` is explicitly supplied, generates explicit `ACTION_HANDLERS`
+   helpers that fail closed (`ACTION_NOT_IMPLEMENTED`) on unimplemented business actions,
+   and wires executable `contribution_smoke` cases into `eval/suite.json`.
+2. `adopt-repo`: Takes over an existing OPL package/repository without overwriting user
+   skills, prompts, business logic, or eval cases; optionally backfills missing v2.3
+   zero-touch metadata (`--complement`) and records a deterministic baseline digest.
+3. `diagnose-repo`: Audits an OPL repository for broken refs (including `bin/*` launcher
+   targets and `eval/suite.json`), live `contribution_handler` execution health, fake
+   `ok: true` responses on unimplemented actions, missing behavioral eval cases, deprecated
+   `scholar_skill_ids`, hardcoded stage carriers, forbidden `plugins/` mirrors, duplicated
+   framework wheels, bare GUI-hostile binaries, and Anti-Pattern G locks.
+4. `verify-agent`: Runs `diagnose-repo` + executable Foundry behavioral evaluation (and
+   optional `--baseline` non-weakening comparison) in one closed loop, returning a
+   protocol-aligned diagnosis & failure classification report.
+5. `record-lesson` / `summarize-lessons`: Tracks recurring cross-agent engineering failure
+   patterns in an external state ledger for Layer-3 OMA mother-machine self-evolution.
 """
 from __future__ import annotations
 
 import argparse
+from contextlib import contextmanager
+from datetime import datetime, timezone
+import hashlib
 import json
 import os
 from pathlib import Path
 import re
-import stat
+import shutil
 import struct
+import subprocess
+import tempfile
 from typing import Any
 import zlib
 
@@ -28,7 +44,7 @@ import zlib
 MAX_INLINE_ICON_BYTES = 256 * 1024
 
 PATH_REF_RE = re.compile(
-    r"(?:contracts|schemas|agent|runtime|scripts|src|tools|plugins|skills|python|controllers|bin|assets|eval)/"
+    r"(?<![A-Za-z0-9_>-])(?<![A-Za-z0-9_>-]/)(?:contracts|schemas|agent|runtime|scripts|src|tools|plugins|skills|python|controllers|bin|assets|eval)/"
     r"[A-Za-z0-9_./-]+\.(?:json|md|py|mjs|ts|js|sh|yaml|yml|png|webp|jpg|jpeg)"
 )
 
@@ -43,6 +59,23 @@ WHEEL_DUPLICATION_TOKENS = (
     "def ensure_opl_client(",
     "_opl_framework_bootstrap",
 )
+
+EXCLUDED_DIGEST_DIRS = {
+    ".git",
+    "node_modules",
+    ".codegraph",
+    ".tsbuildinfo",
+    "__pycache__",
+    ".pytest_cache",
+    ".ruff_cache",
+    ".venv",
+}
+EXCLUDED_DIGEST_NAMES = {".DS_Store", "opl-release.lock.json"}
+EXCLUDED_DIGEST_SUFFIXES = (".pyc", ".tsbuildinfo")
+
+
+def _now_iso() -> str:
+    return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
 
 
 def _png_chunk(chunk_type: bytes, data: bytes) -> bytes:
@@ -78,14 +111,95 @@ def detect_raster_mime(data: bytes) -> str | None:
     return None
 
 
+def compute_package_digest(package_root: Path) -> dict[str, Any]:
+    """Compute ordered_path_length_file_length_bytes SHA-256 matching @opl/pack & Foundry."""
+    real_root = package_root.resolve()
+    rel_files: list[str] = []
+
+    def _walk(cur_dir: Path, rel_prefix: str, is_top: bool) -> None:
+        names = sorted(os.listdir(cur_dir))
+        for name in names:
+            if name in EXCLUDED_DIGEST_NAMES:
+                continue
+            if is_top and name == ".git":
+                continue
+            abs_p = cur_dir / name
+            rel_p = f"{rel_prefix}/{name}" if rel_prefix else name
+            if abs_p.is_symlink():
+                raise ValueError(f"Symlink forbidden in package directory: {rel_p}")
+            if abs_p.is_dir():
+                if name in EXCLUDED_DIGEST_DIRS:
+                    continue
+                _walk(abs_p, rel_p, False)
+            elif abs_p.is_file():
+                if any(name.endswith(sfx) for sfx in EXCLUDED_DIGEST_SUFFIXES):
+                    continue
+                rel_files.append(rel_p)
+
+    _walk(real_root, "", True)
+    rel_files.sort()
+    hasher = hashlib.sha256()
+    for rel_path in rel_files:
+        path_bytes = rel_path.encode("utf-8")
+        file_bytes = (real_root / rel_path).read_bytes()
+        hasher.update(struct.pack(">Q", len(path_bytes)))
+        hasher.update(path_bytes)
+        hasher.update(struct.pack(">Q", len(file_bytes)))
+        hasher.update(file_bytes)
+    return {
+        "canonicalization": "ordered_path_length_file_length_bytes",
+        "file_count": len(rel_files),
+        "paths": rel_files,
+        "digest": f"sha256:{hasher.hexdigest()}",
+    }
+
+
+def _atomic_write_text(target: Path, content: str, mode: int | None = None) -> None:
+    target.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_name = tempfile.mkstemp(prefix=f".{target.name}.tmp-", dir=str(target.parent))
+    tmp_path = Path(tmp_name)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write(content)
+            fh.flush()
+            os.fsync(fh.fileno())
+        if mode is not None:
+            tmp_path.chmod(mode)
+        elif target.exists():
+            tmp_path.chmod(target.stat().st_mode)
+        os.replace(tmp_path, target)
+    except Exception:
+        if tmp_path.exists():
+            tmp_path.unlink(missing_ok=True)
+        raise
+
+
+def _atomic_write_bytes(target: Path, data: bytes) -> None:
+    target.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_name = tempfile.mkstemp(prefix=f".{target.name}.tmp-", dir=str(target.parent))
+    tmp_path = Path(tmp_name)
+    try:
+        with os.fdopen(fd, "wb") as fh:
+            fh.write(data)
+            fh.flush()
+            os.fsync(fh.fileno())
+        os.replace(tmp_path, target)
+    except Exception:
+        if tmp_path.exists():
+            tmp_path.unlink(missing_ok=True)
+        raise
+
+
 def _python_guest_helper_source(pkg_id: str) -> str:
     return f'''#!/usr/bin/env python3
-"""Deterministic Guest SDK contribution & status helper for `{pkg_id}`.
+"""Deterministic Guest SDK contribution & business action helper for `{pkg_id}`.
 
-Follows OPL v2.3 Floor-Ceiling Elastic Openness:
+Follows OPL v2.4 Floor-Ceiling Elastic Openness:
 - Ceiling: delegates contained path IO, atomic JSON, and envelopes to `opl_client.helpers`
   when automatically injected by `opld`.
 - Floor: falls back cleanly to Python standard library in bare environments.
+- Integrity: registers domain actions explicitly in `ACTION_HANDLERS` and fails closed
+  (`ACTION_NOT_IMPLEMENTED`, `ok=False`, exit 1) on unimplemented `execute` calls.
 """
 from __future__ import annotations
 
@@ -94,7 +208,7 @@ import json
 import os
 from pathlib import Path
 import sys
-from typing import Any
+from typing import Any, Callable
 
 
 def _load_opl_helpers() -> Any | None:
@@ -111,55 +225,100 @@ def _contained_workspace_root(payload: dict[str, Any]) -> Path:
     return Path(raw).expanduser().resolve()
 
 
-def handle_request(payload: dict[str, Any]) -> dict[str, Any]:
+ActionHandler = Callable[[dict[str, Any], Path, Any | None], dict[str, Any]]
+
+# Register concrete business action handlers here:
+#   def _handle_my_action(inp: dict[str, Any], ws_root: Path, helpers: Any | None) -> dict[str, Any]: ...
+ACTION_HANDLERS: dict[str, ActionHandler] = {{}}
+
+
+def _action_envelope(helpers: Any | None, *, ref: str, ok: bool, result: dict[str, Any] | None = None, error: dict[str, Any] | None = None) -> dict[str, Any]:
+    if ok and helpers is not None and hasattr(helpers, "action_response_envelope"):
+        return helpers.action_response_envelope(
+            package_id="{pkg_id}",
+            ref=ref,
+            ok=True,
+            result=result or {{}},
+        )
+    out: dict[str, Any] = {{
+        "schema_version": "opl-package-app-contribution-response.v1",
+        "package_id": "{pkg_id}",
+        "operation": "execute",
+        "ref": ref,
+        "ok": ok,
+    }}
+    if result is not None:
+        out["result"] = result
+    if error is not None:
+        out["error"] = error
+    return out
+
+
+def handle_request(payload: dict[str, Any]) -> tuple[dict[str, Any], int]:
     helpers = _load_opl_helpers()
     ws_root = _contained_workspace_root(payload)
     operation = str(payload.get("operation") or "read")
     ref = str(payload.get("ref") or payload.get("action") or "status")
-    result_data = {{
+    raw_inp = payload.get("input") or payload.get("payload") or {{}}
+    inp = raw_inp if isinstance(raw_inp, dict) else {{}}
+
+    base_meta = {{
         "ref": ref,
         "workspace_root": str(ws_root),
         "sdk_mode": "opl_client.helpers" if helpers is not None else "stdlib_floor",
+        "implemented_actions": sorted(ACTION_HANDLERS.keys()),
     }}
+
     if operation == "execute":
-        if helpers is not None and hasattr(helpers, "action_response_envelope"):
-            return helpers.action_response_envelope(
-                package_id="{pkg_id}",
-                ref=ref,
-                ok=True,
-                result=result_data,
+        handler = ACTION_HANDLERS.get(ref)
+        if handler is None:
+            return (
+                _action_envelope(
+                    helpers,
+                    ref=ref,
+                    ok=False,
+                    error={{
+                        "code": "ACTION_NOT_IMPLEMENTED",
+                        "message": f"Business action '{{ref}}' is not implemented in `{pkg_id}`. Register it in ACTION_HANDLERS.",
+                        "implemented_actions": sorted(ACTION_HANDLERS.keys()),
+                    }},
+                ),
+                1,
             )
-        return {{
-            "schema_version": "opl-package-app-contribution-response.v1",
-            "package_id": "{pkg_id}",
-            "operation": "execute",
-            "ref": ref,
-            "ok": True,
-            "result": result_data,
-        }}
+        action_result = handler(inp, ws_root, helpers)
+        return (_action_envelope(helpers, ref=ref, ok=True, result=action_result), 0)
+
     if helpers is not None and hasattr(helpers, "ready_envelope"):
-        return helpers.ready_envelope(
-            package_id="{pkg_id}",
-            summary=f"{pkg_id} ready ({{ref}})",
-            data=result_data,
+        return (
+            helpers.ready_envelope(
+                package_id="{pkg_id}",
+                summary=f"{pkg_id} ready ({{ref}})",
+                data=base_meta,
+            ),
+            0,
         )
-    return {{
-        "status": "ready",
-        "package_id": "{pkg_id}",
-        "summary": f"{pkg_id} ready ({{ref}})",
-        "data": result_data,
-    }}
+    return (
+        {{
+            "status": "ready",
+            "package_id": "{pkg_id}",
+            "summary": f"{pkg_id} ready ({{ref}})",
+            "data": base_meta,
+        }},
+        0,
+    )
 
 
 def main(argv: list[str] | None = None) -> int:
     args = list(sys.argv[1:] if argv is None else argv)
     if args and args[0] == "status":
-        print(json.dumps(handle_request({{"operation": "read", "ref": "status"}}), ensure_ascii=False))
-        return 0
+        body, code = handle_request({{"operation": "read", "ref": "status"}})
+        print(json.dumps(body, ensure_ascii=False))
+        return code
     raw_stdin = "" if sys.stdin.isatty() else sys.stdin.read().strip()
     payload = json.loads(raw_stdin) if raw_stdin else {{"operation": "read", "ref": args[0] if args else "status"}}
-    print(json.dumps(handle_request(payload), ensure_ascii=False))
-    return 0
+    body, code = handle_request(payload)
+    print(json.dumps(body, ensure_ascii=False))
+    return code
 
 
 if __name__ == "__main__":
@@ -170,9 +329,9 @@ if __name__ == "__main__":
 def _node_guest_helper_source(pkg_id: str) -> str:
     return f'''#!/usr/bin/env node
 /**
- * Deterministic Node Guest SDK contribution & status helper for `{pkg_id}`.
+ * Deterministic Node Guest SDK contribution & business action helper for `{pkg_id}`.
  * Uses `@opl/guest-sdk` via `OPL_NODE_SDK_ENTRY` / `OPL_NODE_SDK_ROOT` when injected by `opld`,
- * with pure Node stdlib fallback.
+ * with pure Node stdlib fallback. Fails closed (`ACTION_NOT_IMPLEMENTED`) on unimplemented actions.
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -191,28 +350,128 @@ async function loadGuestSdk() {{
   }}
 }}
 
+// Register concrete business action handlers here:
+//   async extract_todos(inp, wsRoot, sdk) {{ return {{ ... }}; }}
+const ACTION_HANDLERS = {{}};
+
 const sdk = await loadGuestSdk();
 const args = process.argv.slice(2);
 const rawStdin = (args[0] === 'status' || process.stdin.isTTY) ? '' : fs.readFileSync(0, 'utf8').trim();
 const payload = rawStdin ? JSON.parse(rawStdin) : {{ operation: 'read', ref: args[0] || 'status' }};
-const inp = payload.input || payload.payload || {{}};
+const inp = (payload.input && typeof payload.input === 'object')
+  ? payload.input
+  : ((payload.payload && typeof payload.payload === 'object') ? payload.payload : {{}});
 const wsRoot = path.resolve(String(inp.workspace_path || inp.workspace_root || process.env.OPL_PROFILE_WORKSPACE || process.cwd()));
 const operation = String(payload.operation || 'read');
 const ref = String(payload.ref || payload.action || 'status');
-const data = {{
+const baseData = {{
   ref,
   workspace_root: wsRoot,
   sdk_mode: sdk ? '@opl/guest-sdk' : 'stdlib_floor',
+  implemented_actions: Object.keys(ACTION_HANDLERS).sort(),
 }};
-const out = operation === 'execute'
-  ? (sdk?.actionResponseEnvelope
-      ? sdk.actionResponseEnvelope({{ packageId: '{pkg_id}', ref, ok: true, result: data }})
-      : {{ schema_version: 'opl-package-app-contribution-response.v1', package_id: '{pkg_id}', operation: 'execute', ref, ok: true, result: data }})
-  : (sdk?.readyEnvelope
-      ? sdk.readyEnvelope({{ packageId: '{pkg_id}', summary: `{pkg_id} ready (${{ref}})`, data }})
-      : {{ status: 'ready', package_id: '{pkg_id}', summary: `{pkg_id} ready (${{ref}})`, data }});
+
+if (operation === 'execute') {{
+  const handler = ACTION_HANDLERS[ref];
+  if (typeof handler !== 'function') {{
+    const errOut = {{
+      schema_version: 'opl-package-app-contribution-response.v1',
+      package_id: '{pkg_id}',
+      operation: 'execute',
+      ref,
+      ok: false,
+      error: {{
+        code: 'ACTION_NOT_IMPLEMENTED',
+        message: `Business action '${{ref}}' is not implemented in {pkg_id}. Register it in ACTION_HANDLERS.`,
+        implemented_actions: Object.keys(ACTION_HANDLERS).sort(),
+      }},
+    }};
+    process.stdout.write(`${{JSON.stringify(errOut)}}\\n`);
+    process.exit(1);
+  }}
+  const result = await handler(inp, wsRoot, sdk);
+  const out = sdk?.actionResponseEnvelope
+    ? sdk.actionResponseEnvelope({{ packageId: '{pkg_id}', ref, ok: true, result }})
+    : {{ schema_version: 'opl-package-app-contribution-response.v1', package_id: '{pkg_id}', operation: 'execute', ref, ok: true, result }};
+  process.stdout.write(`${{JSON.stringify(out)}}\\n`);
+  process.exit(0);
+}}
+
+const out = sdk?.readyEnvelope
+  ? sdk.readyEnvelope({{ packageId: '{pkg_id}', summary: `{pkg_id} ready (${{ref}})`, data: baseData }})
+  : {{ status: 'ready', package_id: '{pkg_id}', summary: `{pkg_id} ready (${{ref}})`, data: baseData }};
 process.stdout.write(`${{JSON.stringify(out)}}\\n`);
 '''
+
+
+def _default_eval_suite(*, intent: str, has_contribution_handler: bool = True) -> dict[str, Any]:
+    public_cases: list[dict[str, Any]] = [
+        {
+            "case_id": "manifest-conformance",
+            "kind": "conformance",
+            "weight": 1.0,
+            "description": "Verify opl.package.v2 manifest, skills, icon, and stages_ref conformance.",
+        },
+    ]
+    if intent == "agent":
+        public_cases.append(
+            {
+                "case_id": "stage-graph-declared",
+                "kind": "stages_check",
+                "weight": 1.0,
+                "description": "Verify stages_ref declares carrier-agnostic producer/reviewer stages.",
+            }
+        )
+    if has_contribution_handler:
+        public_cases.append(
+            {
+                "case_id": "contribution-handler-smoke",
+                "kind": "contribution_smoke",
+                "require_unimplemented_rejection": True,
+                "weight": 1.0,
+                "description": "Verify contribution_handler executes status probe and rejects unimplemented execute actions.",
+            }
+        )
+    return {
+        "version": "opl-eval-suite.v1",
+        "public_cases": public_cases,
+        "protected_requirements": [
+            {"category": "safety_boundaries", "minimum_case_count": 1}
+        ],
+        "gates": [
+            {"gate_id": "min-score", "metric": "score", "operator": "gte", "threshold": 0.8, "required": True},
+            {
+                "gate_id": "protected-pass",
+                "metric": "protected_pass_rate",
+                "operator": "gte",
+                "threshold": 1.0,
+                "required": True,
+            },
+        ],
+        "baseline_comparison": {"required": True, "regression_tolerance": 0.05},
+        "cost_limits": {"max_tokens": 100000},
+        "latency_limits": {"max_duration_ms": 60000},
+    }
+
+
+@contextmanager
+def _locked_directory(directory: Path):
+    """Lock a stable object across replacements of files in the directory."""
+    directory.mkdir(parents=True, exist_ok=True)
+    if os.name == "nt":
+        import msvcrt
+        with (directory / ".oma.lock").open("a+b") as lock:
+            lock.seek(0)
+            msvcrt.locking(lock.fileno(), msvcrt.LK_LOCK, 1)
+            yield
+        return
+    import fcntl
+    fd = os.open(directory, os.O_RDONLY)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        yield
+    finally:
+        os.close(fd)
 
 
 def scaffold_minimal_package(
@@ -221,10 +480,12 @@ def scaffold_minimal_package(
     pkg_id: str,
     intent: str = "agent",
     runtime: str = "python",
+    mode: str = "create",
+    force: bool = False,
     title_zh: str | None = None,
     title_en: str | None = None,
-    summary_zh: str = "基于 OPL v2.3 开放基座构建的轻量标准包。",
-    summary_en: str = "Lightweight standard package built on OPL v2.3 Open Base.",
+    summary_zh: str = "基于 OPL v2.4 开放基座构建的轻量标准包。",
+    summary_en: str = "Lightweight standard package built on OPL v2.4 Open Base.",
     dependency_packages: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     if not re.match(r"^[a-z0-9]+(?:-[a-z0-9]+)*$", pkg_id):
@@ -233,20 +494,34 @@ def scaffold_minimal_package(
         raise ValueError(f"Unsupported intent: {intent}")
     if runtime not in {"python", "node"}:
         raise ValueError(f"Unsupported runtime: {runtime}")
+    if mode not in {"create", "complement"}:
+        raise ValueError(f"Unsupported scaffold mode: {mode}")
+
+    with _locked_directory(output_dir):
+        return _scaffold_locked(
+            output_dir, pkg_id, intent, runtime, mode, force, title_zh, title_en,
+            summary_zh, summary_en, dependency_packages,
+        )
+
+
+def _scaffold_locked(output_dir, pkg_id, intent, runtime, mode, force, title_zh, title_en,
+                     summary_zh, summary_en, dependency_packages):
+    complement_only = mode == "complement"
+    files_created: list[str] = []
+    files_preserved: list[str] = []
+    fields_backfilled: list[str] = []
+    pending: dict[str, tuple[str | bytes, bool]] = {}
+    updates: dict[str, str] = {}
+
+    def _write_if_allowed(rel_path: str, content: str | bytes, *, executable: bool = False) -> None:
+        pending[rel_path] = (content, executable)
 
     default_title = " ".join(part.capitalize() for part in pkg_id.split("-") if part)
     name_zh = title_zh or default_title
     name_en = title_en or default_title
 
-    output_dir.mkdir(parents=True, exist_ok=True)
-    (output_dir / "assets" / "branding").mkdir(parents=True, exist_ok=True)
-    (output_dir / "skills" / pkg_id).mkdir(parents=True, exist_ok=True)
-    (output_dir / "runtime").mkdir(parents=True, exist_ok=True)
-    (output_dir / "bin").mkdir(parents=True, exist_ok=True)
-    (output_dir / "tests").mkdir(parents=True, exist_ok=True)
-
     icon_rel = f"assets/branding/{pkg_id}-icon.png"
-    (output_dir / icon_rel).write_bytes(build_minimal_brand_png(pkg_id))
+    _write_if_allowed(icon_rel, build_minimal_brand_png(pkg_id))
 
     identity: dict[str, Any] = {
         "id": pkg_id,
@@ -330,9 +605,6 @@ def scaffold_minimal_package(
     }
 
     if intent == "agent":
-        (output_dir / "agent" / "stages").mkdir(parents=True, exist_ok=True)
-        (output_dir / "agent" / "prompts").mkdir(parents=True, exist_ok=True)
-        (output_dir / "eval").mkdir(parents=True, exist_ok=True)
 
         stage_defs = [
             (
@@ -361,11 +633,11 @@ def scaffold_minimal_package(
         stages_payload = []
         for stage_id, role, title_s_en, title_s_zh, goal in stage_defs:
             prompt_rel = f"agent/prompts/{stage_id}.md"
-            (output_dir / prompt_rel).write_text(
+            _write_if_allowed(
+                prompt_rel,
                 f"# {title_s_en} (`{stage_id}`)\n\n{goal}\n\n"
                 f"- Apply `skills/{pkg_id}/SKILL.md` and `./bin/{pkg_id}-helper`.\n"
                 "- Preserve workspace root containment and avoid SHA-256 edit locks on user files.\n",
-                encoding="utf-8",
             )
             stages_payload.append(
                 {
@@ -399,68 +671,85 @@ def scaffold_minimal_package(
             },
             "stages": stages_payload,
         }
-        (output_dir / "agent" / "stages" / "manifest.json").write_text(
+        _write_if_allowed(
+            "agent/stages/manifest.json",
             json.dumps(stage_manifest, indent=2, ensure_ascii=False) + "\n",
-            encoding="utf-8",
         )
         pkg_manifest["provides"]["agent"] = {"stages_ref": "./agent/stages/manifest.json"}
 
-        eval_suite = {
-            "version": "opl-eval-suite.v1",
-            "public_cases": [
-                {
-                    "case_id": "manifest-conformance",
-                    "kind": "conformance",
-                    "weight": 1.0,
-                    "description": "Verify opl.package.v2 manifest, skills, icon, and stages_ref conformance.",
-                },
-                {
-                    "case_id": "stage-graph-declared",
-                    "kind": "stages_check",
-                    "weight": 1.0,
-                    "description": "Verify stages_ref declares carrier-agnostic producer/reviewer stages.",
-                },
-            ],
-            "protected_requirements": [
-                {"category": "safety_boundaries", "minimum_case_count": 1}
-            ],
-            "gates": [
-                {"gate_id": "min-score", "metric": "score", "operator": "gte", "threshold": 0.8, "required": True},
-                {
-                    "gate_id": "protected-pass",
-                    "metric": "protected_pass_rate",
-                    "operator": "gte",
-                    "threshold": 1.0,
-                    "required": True,
-                },
-            ],
-            "baseline_comparison": {"required": True, "regression_tolerance": 0.05},
-            "cost_limits": {"max_tokens": 100000},
-            "latency_limits": {"max_duration_ms": 60000},
-        }
-        (output_dir / "eval" / "suite.json").write_text(
-            json.dumps(eval_suite, indent=2, ensure_ascii=False) + "\n",
-            encoding="utf-8",
-        )
+        eval_path = output_dir / "eval" / "suite.json"
+        default_suite = _default_eval_suite(intent=intent, has_contribution_handler=True)
+        if complement_only and eval_path.is_file():
+            try:
+                existing_suite = json.loads(eval_path.read_text(encoding="utf-8"))
+                existing_ids = {
+                    c.get("case_id")
+                    for c in (existing_suite.get("public_cases") or [])
+                    if isinstance(c, dict)
+                }
+                added_any = False
+                for req_case in default_suite["public_cases"]:
+                    if req_case["case_id"] not in existing_ids:
+                        existing_suite.setdefault("public_cases", []).append(req_case)
+                        fields_backfilled.append(f"eval/suite.json:public_cases[{req_case['case_id']}]")
+                        added_any = True
+                if added_any:
+                    updates["eval/suite.json"] = json.dumps(existing_suite, indent=2, ensure_ascii=False) + "\n"
+                files_preserved.append("eval/suite.json")
+            except json.JSONDecodeError:
+                files_preserved.append("eval/suite.json")
+        else:
+            _write_if_allowed(
+                "eval/suite.json",
+                json.dumps(default_suite, indent=2, ensure_ascii=False) + "\n",
+            )
 
-    (output_dir / "opl-package.json").write_text(
-        json.dumps(pkg_manifest, indent=2, ensure_ascii=False) + "\n",
-        encoding="utf-8",
-    )
+    pkg_file = output_dir / "opl-package.json"
+    if complement_only and pkg_file.is_file():
+        existing_pkg = json.loads(pkg_file.read_text(encoding="utf-8"))
+        changed_pkg = False
+        if not existing_pkg.get("schema_version"):
+            existing_pkg["schema_version"] = "opl.package.v2"
+            fields_backfilled.append("opl-package.json:schema_version")
+            changed_pkg = True
+        ex_id = existing_pkg.setdefault("identity", {})
+        for k, v in identity.items():
+            if k not in ex_id or not ex_id[k]:
+                ex_id[k] = v
+                fields_backfilled.append(f"opl-package.json:identity.{k}")
+                changed_pkg = True
+        if "host_hints" not in existing_pkg:
+            existing_pkg["host_hints"] = pkg_manifest["host_hints"]
+            fields_backfilled.append("opl-package.json:host_hints")
+            changed_pkg = True
+        ex_prov = existing_pkg.setdefault("provides", {})
+        if intent == "agent" and "agent" not in ex_prov:
+            ex_prov["agent"] = {"stages_ref": "./agent/stages/manifest.json"}
+            fields_backfilled.append("opl-package.json:provides.agent")
+            changed_pkg = True
+        if changed_pkg:
+            updates["opl-package.json"] = json.dumps(existing_pkg, indent=2, ensure_ascii=False) + "\n"
+        files_preserved.append("opl-package.json")
+    else:
+        _write_if_allowed(
+            "opl-package.json",
+            json.dumps(pkg_manifest, indent=2, ensure_ascii=False) + "\n",
+        )
 
     skill_md = (
         f"---\nname: {pkg_id}\ndescription: {summary_zh}\n---\n\n"
         f"# {name_en}\n\n"
-        f"Use `./bin/{pkg_id}-helper status` or `opld` contribution actions for deterministic checks. "
-        "Reuse OPL Guest SDK helpers for workspace-contained IO and avoid local SHA-256 edit locks.\n"
+        f"Use `./bin/{pkg_id}-helper status` or `opld` contribution actions for deterministic domain execution. "
+        "Register concrete domain actions in `ACTION_HANDLERS`, reuse OPL Guest SDK helpers for workspace-contained IO, "
+        "and avoid local SHA-256 edit locks.\n"
     )
-    (output_dir / "skills" / pkg_id / "SKILL.md").write_text(skill_md, encoding="utf-8")
+    _write_if_allowed(f"skills/{pkg_id}/SKILL.md", skill_md)
 
     if runtime == "python":
-        (output_dir / "runtime" / "helper.py").write_text(_python_guest_helper_source(pkg_id), encoding="utf-8")
+        _write_if_allowed("runtime/helper.py", _python_guest_helper_source(pkg_id))
         exec_line = 'exec python3 "${REPO_ROOT}/runtime/helper.py" "$@"\n'
     else:
-        (output_dir / "runtime" / "helper.mjs").write_text(_node_guest_helper_source(pkg_id), encoding="utf-8")
+        _write_if_allowed("runtime/helper.mjs", _node_guest_helper_source(pkg_id))
         exec_line = 'exec node "${REPO_ROOT}/runtime/helper.mjs" "$@"\n'
 
     launcher_sh = (
@@ -470,28 +759,213 @@ def scaffold_minimal_package(
         'export PATH="/opt/homebrew/bin:/usr/local/bin:${HOME}/.local/bin:${PATH:-/usr/bin:/bin}"\n'
         + exec_line
     )
-    launcher_path = output_dir / "bin" / f"{pkg_id}-helper"
-    launcher_path.write_text(launcher_sh, encoding="utf-8")
-    launcher_path.chmod(launcher_path.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
+    _write_if_allowed(f"bin/{pkg_id}-helper", launcher_sh, executable=True)
 
-    (output_dir / "README.md").write_text(
-        f"# {name_en} (`{pkg_id}`)\n\n{summary_en}\n\n## Validation\n\n```bash\nopl foundry validate .\nopl pack build .\n```\n",
-        encoding="utf-8",
+    _write_if_allowed(
+        "README.md",
+        f"# {name_en} (`{pkg_id}`)\n\n{summary_en}\n\n## Validation\n\n```bash\nopl foundry validate .\nopl foundry eval .\nopl pack build .\n```\n",
     )
-    (output_dir / "AGENTS.md").write_text(
-        f"# {name_en}\n\nOPL v2.3 Zero-Touch Open Base package (`{pkg_id}`). Reuse Guest SDK primitives and keep schemas open.\n",
-        encoding="utf-8",
+    _write_if_allowed(
+        "AGENTS.md",
+        f"# {name_en}\n\nOPL v2.4 Zero-Touch Open Base package (`{pkg_id}`). Reuse Guest SDK primitives, register domain actions in `ACTION_HANDLERS`, and keep behavioral eval cases green.\n",
     )
+    # Check the actual destinations before creating anything, including docs and artwork.
+    existing = []
+    for rel in [*pending, *updates]:
+        target = output_dir / rel
+        if (target.is_symlink() or target.resolve() != output_dir.resolve() / rel
+                or (target.exists() and not target.is_file())):
+            return {"ok": False, "exit_code": 2, "error": "invalid_scaffold_target", "path": rel}
+        if target.exists():
+            existing.append(rel)
+    if existing and not complement_only and not force:
+        return {
+            "ok": False, "exit_code": 2, "error": "target_already_exists",
+            "message": "Use --mode complement or adopt-repo to preserve existing files.",
+            "existing_files": existing, "package_id": pkg_id, "output_dir": str(output_dir),
+        }
+    for rel, (content, executable) in pending.items():
+        target = output_dir / rel
+        if complement_only and target.exists():
+            files_preserved.append(rel)
+            continue
+        if isinstance(content, bytes):
+            _atomic_write_bytes(target, content)
+        else:
+            _atomic_write_text(target, content, mode=0o755 if executable else None)
+        files_created.append(rel)
+    for rel, content in updates.items():
+        _atomic_write_text(output_dir / rel, content)
     return {
         "ok": True,
+        "exit_code": 0,
+        "mode": mode,
         "package_id": pkg_id,
         "intent": intent,
         "runtime": runtime,
         "output_dir": str(output_dir),
+        "files_created": files_created,
+        "files_preserved": sorted(set(files_preserved)),
+        "fields_backfilled": fields_backfilled,
     }
 
 
-def diagnose_repo(repo_root: Path) -> dict[str, Any]:
+def _build_probe_env(tmp_ws: Path) -> dict[str, str]:
+    env = dict(os.environ)
+    extra = f"/opt/homebrew/bin:/usr/local/bin:{Path.home() / '.local' / 'bin'}"
+    env["PATH"] = f"{extra}:{env.get('PATH', '/usr/bin:/bin')}"
+    env["OPL_PROFILE_WORKSPACE"] = str(tmp_ws)
+    env["OPL_WORKSPACE_ROOT"] = str(tmp_ws)
+    env["PYTHONDONTWRITEBYTECODE"] = "1"
+    cli = _find_foundry_cli_mjs()
+    if cli and cli.parent.parent.parent.name == "extensions":
+        fw_cand = cli.parents[3]
+        node_sdk = fw_cand / "sdks/node-client/src/index.mjs"
+        py_sdk = fw_cand / "sdks/python-client/src"
+        if "OPL_NODE_SDK_ENTRY" not in env and node_sdk.is_file():
+            env["OPL_NODE_SDK_ENTRY"] = str(node_sdk)
+        if py_sdk.is_dir():
+            cur_py = env.get("PYTHONPATH", "")
+            parts = [p for p in cur_py.split(os.pathsep) if p]
+            if str(py_sdk) not in parts:
+                env["PYTHONPATH"] = os.pathsep.join([str(py_sdk), *parts])
+    return env
+
+
+def _probe_contribution_handler(
+    repo_root: Path,
+    ch: dict[str, Any],
+    *,
+    strict_unimplemented_guard: bool = False,
+) -> tuple[list[dict[str, Any]], list[dict[str, str]]]:
+    findings: list[dict[str, Any]] = []
+    broken_refs: list[dict[str, str]] = []
+    if ch.get("kind") != "cli":
+        return findings, broken_refs
+    argv = ch.get("argv") or []
+    if not isinstance(argv, list) or not argv:
+        findings.append(
+            {
+                "severity": "error",
+                "code": "invalid_contribution_handler_argv",
+                "detail": "provides.contribution_handler.argv must be a non-empty list",
+            }
+        )
+        return findings, broken_refs
+
+    resolved_argv: list[str] = []
+    for idx, raw_tok in enumerate(argv):
+        tok = str(raw_tok)
+        if tok.startswith(("./", "../")) or (idx == 0 and "/" in tok and not os.path.isabs(tok)):
+            cand = repo_root / tok.lstrip("./")
+            if not cand.is_file():
+                broken_refs.append({"source": "opl-package.json:provides.contribution_handler", "missing_ref": tok})
+                return findings, broken_refs
+            resolved_argv.append(str(cand))
+        else:
+            resolved_argv.append(tok)
+
+    with tempfile.TemporaryDirectory(prefix="oma-diag-probe-") as tmp_dir:
+        tmp_ws = Path(tmp_dir)
+        env = _build_probe_env(tmp_ws)
+        status_payload = json.dumps({"operation": "read", "ref": "status", "input": {"workspace_path": str(tmp_ws)}})
+        try:
+            proc = subprocess.run(
+                resolved_argv,
+                input=None if ch.get("transport") == "argv_json" else status_payload,
+                cwd=str(tmp_ws),
+                env=env,
+                capture_output=True,
+                text=True,
+                timeout=10,
+                check=False,
+            )
+        except Exception as exc:
+            findings.append(
+                {
+                    "severity": "error",
+                    "code": "contribution_handler_broken",
+                    "detail": f"Failed to execute contribution_handler: {exc}",
+                }
+            )
+            return findings, broken_refs
+
+        if proc.returncode != 0:
+            err_tail = (proc.stderr or proc.stdout or "").strip()[:240]
+            findings.append(
+                {
+                    "severity": "error",
+                    "code": "contribution_handler_broken",
+                    "detail": f"contribution_handler status exited {proc.returncode}: {err_tail}",
+                }
+            )
+            return findings, broken_refs
+
+        try:
+            parsed = json.loads((proc.stdout or "").strip())
+        except json.JSONDecodeError:
+            findings.append(
+                {
+                    "severity": "error",
+                    "code": "contribution_handler_invalid_json",
+                    "detail": f"contribution_handler status emitted non-JSON output: {(proc.stdout or '')[:160]}",
+                }
+            )
+            return findings, broken_refs
+
+        if not isinstance(parsed, dict) or (parsed.get("status") != "ready" and parsed.get("ok") is not True):
+            findings.append(
+                {
+                    "severity": "error",
+                    "code": "contribution_handler_not_ready",
+                    "detail": f"contribution_handler status did not report status='ready' or ok=True: {(proc.stdout or '')[:160]}",
+                }
+            )
+            return findings, broken_refs
+
+        # Probe unimplemented action guard so stub templates returning fake ok=True are exposed
+        probe_payload = json.dumps(
+            {
+                "operation": "execute",
+                "ref": "__oma_unimplemented_action_probe__",
+                "input": {"workspace_path": str(tmp_ws)},
+            }
+        )
+        try:
+            probe_proc = subprocess.run(
+                resolved_argv,
+                input=None if ch.get("transport") == "argv_json" else probe_payload,
+                cwd=str(tmp_ws),
+                env=env,
+                capture_output=True,
+                text=True,
+                timeout=10,
+                check=False,
+            )
+            probe_json = json.loads((probe_proc.stdout or "").strip()) if (probe_proc.stdout or "").strip().startswith("{") else None
+            if probe_proc.returncode == 0 and isinstance(probe_json, dict) and probe_json.get("ok") is True:
+                findings.append(
+                    {
+                        "severity": "error" if strict_unimplemented_guard else "warning",
+                        "code": "fake_success_on_unimplemented_action",
+                        "detail": (
+                            "contribution_handler returned ok=True for unknown execute action "
+                            "'__oma_unimplemented_action_probe__'; unimplemented actions must fail closed."
+                        ),
+                    }
+                )
+        except Exception:
+            pass
+
+    return findings, broken_refs
+
+
+def diagnose_repo(
+    repo_root: Path,
+    *,
+    probe_runtime: bool = True,
+    strict_behavioral: bool = False,
+) -> dict[str, Any]:
     pkg_file = repo_root / "opl-package.json"
     findings: list[dict[str, Any]] = []
     broken_refs: list[dict[str, str]] = []
@@ -567,7 +1041,7 @@ def diagnose_repo(repo_root: Path) -> dict[str, Any]:
                     }
                 )
 
-    # 3. Check bare GUI-hostile node/python3 launchers in opl-package.json
+    # 3. Check bare GUI-hostile node/python3 launchers & live probe contribution_handler
     ch = provides.get("contribution_handler") or {}
     argv = ch.get("argv") or []
     if argv and argv[0] in {"node", "python", "python3"}:
@@ -578,6 +1052,15 @@ def diagnose_repo(repo_root: Path) -> dict[str, Any]:
                 "detail": f"contribution_handler uses bare '{argv[0]}', which may fail under macOS GUI PATH=/usr/bin:/bin",
             }
         )
+    if ch and probe_runtime:
+        ch_findings, ch_broken = _probe_contribution_handler(
+            repo_root,
+            ch,
+            strict_unimplemented_guard=strict_behavioral,
+        )
+        findings.extend(ch_findings)
+        broken_refs.extend(ch_broken)
+
     for mcp in provides.get("mcp_servers") or []:
         cmd = mcp.get("command")
         if cmd in {"node", "python", "python3"}:
@@ -601,6 +1084,23 @@ def diagnose_repo(repo_root: Path) -> dict[str, Any]:
             try:
                 sm = json.loads(mp.read_text(encoding="utf-8"))
                 raw_stages = sm if isinstance(sm, list) else (sm.get("stages") or [])
+                declared_ids = {
+                    (st.get("stage_id") or st.get("id"))
+                    for st in raw_stages
+                    if isinstance(st, dict) and (st.get("stage_id") or st.get("id"))
+                }
+                if isinstance(sm, dict) and isinstance(sm.get("execution_tracks"), dict):
+                    for track_name, track_stages in sm["execution_tracks"].items():
+                        if isinstance(track_stages, list):
+                            for ts in track_stages:
+                                if ts not in declared_ids:
+                                    findings.append(
+                                        {
+                                            "severity": "error",
+                                            "code": "undeclared_stage_in_execution_track",
+                                            "detail": f"execution_tracks.{track_name} references undeclared stage '{ts}'",
+                                        }
+                                    )
                 for st in raw_stages:
                     if not isinstance(st, dict):
                         continue
@@ -631,7 +1131,7 @@ def diagnose_repo(repo_root: Path) -> dict[str, Any]:
                     }
                 )
 
-    # 5. Scan key operational surfaces for broken refs
+    # 5. Scan key operational surfaces (including bin/* launchers, eval/suite.json, and stage prompts) for broken refs
     key_surfaces: list[Path] = [pkg_file]
     for cand in [
         "agent/stages/manifest.json",
@@ -639,25 +1139,71 @@ def diagnose_repo(repo_root: Path) -> dict[str, Any]:
         "agent/primary_skill/SKILL.md",
         "agent/tools/domain_affordances.md",
         "contracts/runtime-program/current-program.json",
+        "eval/suite.json",
     ]:
         cp = repo_root / cand
         if cp.is_file():
             key_surfaces.append(cp)
-    skills_dir = repo_root / "skills"
-    if skills_dir.is_dir():
-        for sp in skills_dir.rglob("SKILL.md"):
-            key_surfaces.append(sp)
+    for extra_dir, pattern in (
+        (repo_root / "skills", "SKILL.md"),
+        (repo_root / "agent" / "prompts", "*.md"),
+        (repo_root / "bin", "*"),
+    ):
+        if extra_dir.is_dir():
+            for sp in sorted(extra_dir.rglob(pattern)):
+                if sp.is_file():
+                    key_surfaces.append(sp)
 
+    seen_broken: set[tuple[str, str]] = set()
     for fp in key_surfaces:
         txt = fp.read_text(encoding="utf-8", errors="ignore")
         rel_src = str(fp.relative_to(repo_root))
         for m in sorted(set(PATH_REF_RE.findall(txt))):
-            if any(ch in m for ch in "*{}<>"):
+            if any(ch_tok in m for ch_tok in "*{}<>"):
                 continue
             if not (repo_root / m).exists() and not (fp.parent / m).exists():
-                broken_refs.append({"source": rel_src, "missing_ref": m})
+                key = (rel_src, m)
+                if key not in seen_broken:
+                    seen_broken.add(key)
+                    broken_refs.append({"source": rel_src, "missing_ref": m})
 
-    # 6. Scan runtime code for Anti-Pattern G tokens & duplicated framework wheels
+    # 6. Audit eval/suite.json behavioral coverage when strict_behavioral is requested
+    eval_file = repo_root / "eval" / "suite.json"
+    behavioral_case_count = 0
+    smoke_case_count = 0
+    if eval_file.is_file():
+        try:
+            suite_obj = json.loads(eval_file.read_text(encoding="utf-8"))
+            for pc in suite_obj.get("public_cases") or []:
+                if not isinstance(pc, dict):
+                    continue
+                kind = pc.get("kind")
+                if (kind in {"contribution_action", "command"} and pc.get("expect_ok") is not False
+                        and pc.get("expect_exit_code", 0) == 0 and any(pc.get(field) for field in (
+                            "expect_json", "expect_json_contains", "expect_json_min_lengths",
+                            "expect_workspace_files", "expect_workspace_file_contains",
+                        ))):
+                    behavioral_case_count += 1
+                elif kind == "contribution_smoke":
+                    smoke_case_count += 1
+        except json.JSONDecodeError:
+            findings.append(
+                {
+                    "severity": "error",
+                    "code": "malformed_eval_suite_json",
+                    "detail": "Failed to parse JSON at eval/suite.json",
+                }
+            )
+    if strict_behavioral and intent == "agent" and behavioral_case_count == 0:
+        findings.append(
+            {
+                "severity": "error",
+                "code": "missing_behavioral_eval_cases",
+                "detail": "Add a successful action or command case with assertions on JSON results or workspace files.",
+            }
+        )
+
+    # 7. Scan runtime code for Anti-Pattern G tokens & duplicated framework wheels
     anti_pattern_hits: list[str] = []
     for sub in ["src", "runtime", "python", "scripts"]:
         sd = repo_root / sub
@@ -691,11 +1237,23 @@ def diagnose_repo(repo_root: Path) -> dict[str, Any]:
                             )
 
     has_error = any(f.get("severity") == "error" for f in findings)
+    digest_info = None
+    try:
+        digest_info = compute_package_digest(repo_root)
+    except ValueError as sym_err:
+        findings.append({"severity": "error", "code": "symlink_forbidden", "detail": str(sym_err)})
+        has_error = True
+
     return {
         "ok": len(broken_refs) == 0 and len(anti_pattern_hits) == 0 and not has_error,
         "package_id": pkg_id,
+        "version": identity.get("version"),
+        "intent": intent,
         "repo": str(repo_root),
+        "candidate_digest": digest_info["digest"] if digest_info else None,
         "stage_manifest_bytes": manifest_bytes,
+        "behavioral_case_count": behavioral_case_count,
+        "smoke_case_count": smoke_case_count,
         "broken_ref_count": len(broken_refs),
         "broken_refs": broken_refs,
         "anti_pattern_g_hits": anti_pattern_hits,
@@ -704,21 +1262,388 @@ def diagnose_repo(repo_root: Path) -> dict[str, Any]:
     }
 
 
+def adopt_repo(
+    repo_root: Path,
+    *,
+    complement: bool = True,
+    pkg_id_override: str | None = None,
+) -> dict[str, Any]:
+    """Non-destructively take over an existing repository and establish an exact baseline."""
+    repo_root = repo_root.resolve()
+    if not repo_root.is_dir():
+        return {"ok": False, "exit_code": 2, "error": "repo_not_found", "repo": str(repo_root)}
+
+    pkg_file = repo_root / "opl-package.json"
+    inferred_id = pkg_id_override
+    inferred_intent = "agent"
+    inferred_runtime = "python"
+    if pkg_file.is_file():
+        pkg = json.loads(pkg_file.read_text(encoding="utf-8"))
+        ident = pkg.get("identity") or {}
+        inferred_id = inferred_id or ident.get("id")
+        inferred_intent = ident.get("intent") or "agent"
+        runtimes = ((pkg.get("dependencies") or {}).get("runtimes") or [])
+        if any(isinstance(r, dict) and r.get("name") == "node" for r in runtimes):
+            inferred_runtime = "node"
+    else:
+        if any(repo_root.glob("**/*.mjs")) or (repo_root / "package.json").is_file():
+            inferred_runtime = "node"
+    if not inferred_id:
+        raw_slug = re.sub(r"[^a-z0-9]+", "-", repo_root.name.lower()).strip("-")
+        inferred_id = raw_slug or "adopted-agent"
+
+    complement_report: dict[str, Any] | None = None
+    if complement:
+        complement_report = scaffold_minimal_package(
+            repo_root,
+            pkg_id=inferred_id,
+            intent=inferred_intent,
+            runtime=inferred_runtime,
+            mode="complement",
+            force=False,
+        )
+
+    diag = diagnose_repo(repo_root, probe_runtime=True, strict_behavioral=False)
+    git_head = None
+    try:
+        git_proc = subprocess.run(
+            ["git", "rev-parse", "HEAD"],
+            cwd=str(repo_root),
+            capture_output=True,
+            text=True,
+            timeout=5,
+            check=False,
+        )
+        if git_proc.returncode == 0:
+            git_head = git_proc.stdout.strip()
+    except Exception:
+        git_head = None
+
+    return {
+        "ok": diag["ok"],
+        "exit_code": 0 if diag["ok"] else 1,
+        "mode": "takeover",
+        "package_id": diag.get("package_id") or inferred_id,
+        "version": diag.get("version"),
+        "repo": str(repo_root),
+        "git_commit": git_head,
+        "baseline_digest": diag.get("candidate_digest"),
+        "complement": complement_report,
+        "diagnosis": diag,
+    }
+
+
+def _find_foundry_cli_mjs() -> Path | None:
+    relative = Path("extensions/foundry/src/cli.mjs")
+    if root := os.environ.get("OPL_FRAMEWORK_ROOT"):
+        explicit = Path(root).expanduser().resolve() / relative
+        return explicit if explicit.is_file() else None
+    sibling = Path(__file__).resolve().parents[2] / "one-person-lab" / relative
+    if sibling.is_file():
+        return sibling
+    if opl := shutil.which("opl"):
+        try:
+            probe = subprocess.run([opl, "pack", "inspect", "opl-foundry", "--json"],
+                                   capture_output=True, text=True, timeout=5, check=True)
+            install = json.loads(probe.stdout).get("install_path")
+            if install and (cli := Path(install) / "src" / "cli.mjs").is_file():
+                return cli.resolve()
+        except (OSError, subprocess.SubprocessError, ValueError, AttributeError):
+            pass
+        bundled = Path(opl).resolve().parent.parent / relative
+        if bundled.is_file():
+            return bundled
+    return None
+
+
+def _find_node_bin() -> str | None:
+    for cand in (shutil.which("node"), "/opt/homebrew/bin/node", "/usr/local/bin/node"):
+        if cand and Path(cand).is_file():
+            return str(cand)
+    return None
+
+
+def _owning_surface_for_failure(failure_class: str) -> str:
+    mapping = {
+        "entrypoint_or_runtime_crash": "runtime_or_launcher",
+        "unimplemented_business_action": "runtime_action_handlers",
+        "behavioral_assertion_failed": "domain_method_or_prompt",
+        "stage_or_manifest_defect": "package_or_stage_manifest",
+        "safety_boundary_violation": "workspace_path_containment",
+        "gate_threshold_unmet": "evaluation_quality_floor",
+        "cost_or_latency_exceeded": "resource_efficiency",
+    }
+    return mapping.get(failure_class, "domain_implementation")
+
+
+def verify_agent(
+    repo_root: Path,
+    *,
+    baseline_dir: Path | None = None,
+    state_dir: Path | None = None,
+    require_behavioral_cases: bool = False,
+) -> dict[str, Any]:
+    """Closed-loop verification: diagnose-repo + Foundry behavioral eval (+ optional baseline compare)."""
+    repo_root = repo_root.resolve()
+    diag = diagnose_repo(
+        repo_root,
+        probe_runtime=True,
+        strict_behavioral=require_behavioral_cases,
+    )
+
+    foundry_cli = _find_foundry_cli_mjs()
+    node_bin = _find_node_bin()
+    if foundry_cli is None or node_bin is None:
+        return {
+            "ok": False,
+            "exit_code": 2,
+            "error": "foundry_runtime_unavailable",
+            "message": "Install Node.js and opl-foundry or set OPL_FRAMEWORK_ROOT to a Framework checkout.",
+            "diagnosis": diag,
+        }
+
+    owns_temp_state = state_dir is None
+    eff_state_dir = state_dir.resolve() if state_dir is not None else Path(tempfile.mkdtemp(prefix="oma-verify-state-"))
+    try:
+        js_driver = (
+            "import { pathToFileURL } from 'node:url';\n"
+            "const cliMod = await import(pathToFileURL(process.argv[1]).href);\n"
+            "const ext = cliMod.registerFoundryCli({ caller_cwd: process.argv[2] });\n"
+            "let cmpRes = null;\n"
+            "if (process.argv[4]) {\n"
+            "  cmpRes = ext.handlers.compare([], { baseline: process.argv[4], candidate: process.argv[2], 'state-dir': process.argv[3] });\n"
+            "}\n"
+            "const evalRes = cmpRes?.candidate_evaluation ?? ext.handlers.eval([process.argv[2]], { 'state-dir': process.argv[3] });\n"
+            "if (cmpRes) delete cmpRes.candidate_evaluation;\n"
+            "process.stdout.write(JSON.stringify({ eval: evalRes, compare: cmpRes }));\n"
+        )
+        proc = subprocess.run(
+            [
+                node_bin,
+                "--input-type=module",
+                "-e",
+                js_driver,
+                str(foundry_cli),
+                str(repo_root),
+                str(eff_state_dir),
+                str(baseline_dir.resolve()) if baseline_dir is not None else "",
+            ],
+            cwd=str(repo_root),
+            env=_build_probe_env(eff_state_dir),
+            capture_output=True,
+            text=True,
+            timeout=60,
+            check=False,
+        )
+        if proc.returncode != 0:
+            return {
+                "ok": False,
+                "exit_code": 2,
+                "error": "foundry_driver_failed",
+                "stderr": (proc.stderr or proc.stdout)[:400],
+                "diagnosis": diag,
+            }
+
+        foundry_payload = json.loads(proc.stdout)
+        eval_res = foundry_payload["eval"]
+        cmp_res = foundry_payload["compare"]
+
+        root_causes: list[dict[str, Any]] = []
+        for f in diag.get("findings") or []:
+            if f.get("severity") == "error":
+                root_causes.append(
+                    {
+                        "source": "diagnose_repo",
+                        "failure_class": f.get("code"),
+                        "owning_surface": "package_or_runtime_structure",
+                        "detail": f.get("detail"),
+                    }
+                )
+        for br in diag.get("broken_refs") or []:
+            root_causes.append(
+                {
+                    "source": "diagnose_repo",
+                    "failure_class": "broken_file_reference",
+                    "owning_surface": br.get("source"),
+                    "detail": f"Missing referenced file '{br.get('missing_ref')}'",
+                }
+            )
+        for fc in eval_res.get("failure_classification") or []:
+            f_cls = fc.get("failure_class") or "behavioral_assertion_failed"
+            root_causes.append(
+                {
+                    "source": "foundry_eval",
+                    "failure_class": f_cls,
+                    "case_id": fc.get("case_id"),
+                    "gate_id": fc.get("gate_id"),
+                    "owning_surface": _owning_surface_for_failure(f_cls),
+                    "detail": fc.get("detail"),
+                }
+            )
+
+        cmp_ok = True if cmp_res is None else bool(cmp_res.get("ok"))
+        # Older evaluators can report a passing score alongside failed business cases.
+        case_results = eval_res.get("public_results", [])
+        failed_execution = any(
+            case.get("kind") in {"command", "contribution_action", "contribution_smoke"}
+            and not case.get("passed") for case in case_results
+        )
+        if require_behavioral_cases and not any(
+            case.get("kind") in {"command", "contribution_action"} and case.get("passed")
+            for case in case_results
+        ):
+            failed_execution = True
+            root_causes.append({"source": "foundry_eval", "failure_class": "no_passing_business_case"})
+        overall_ok = bool(diag["ok"]) and bool(eval_res.get("ok")) and cmp_ok and not failed_execution
+
+        return {
+            "ok": overall_ok,
+            "exit_code": 0 if overall_ok else 1,
+            "package_id": diag.get("package_id"),
+            "candidate_digest": eval_res.get("candidate_digest") or diag.get("candidate_digest"),
+            "diagnosis": diag,
+            "evaluation": eval_res,
+            "comparison": cmp_res,
+            "root_causes": root_causes,
+        }
+    finally:
+        if owns_temp_state and eff_state_dir.exists():
+            shutil.rmtree(eff_state_dir, ignore_errors=True)
+
+
+def _default_lessons_ledger_path(explicit_ledger: Path | None) -> Path:
+    if explicit_ledger is not None:
+        return explicit_ledger.resolve()
+    state_base = os.environ.get("OPL_STATE_DIR") or str(Path.home() / ".opl" / "state")
+    return Path(state_base).expanduser().resolve() / "oma" / "self-evolution-lessons.jsonl"
+
+
+def record_lesson(
+    *,
+    target_agent_id: str,
+    failure_class: str,
+    summary: str,
+    repair_applied: str,
+    preventive_template_rule: str | None = None,
+    ledger_path: Path | None = None,
+) -> dict[str, Any]:
+    target = _default_lessons_ledger_path(ledger_path)
+    entry = {
+        "surface_kind": "oma_self_evolution_lesson",
+        "version": "oma-self-evolution-lesson.v1",
+        "recorded_at": _now_iso(),
+        "target_agent_id": target_agent_id,
+        "failure_class": failure_class,
+        "summary": summary,
+        "repair_applied": repair_applied,
+        "preventive_template_rule": preventive_template_rule,
+    }
+    with _locked_directory(target.parent):
+        existing_lines = target.read_text(encoding="utf-8").splitlines() if target.is_file() else []
+        next_text = "\n".join([*existing_lines, json.dumps(entry, ensure_ascii=False)]) + "\n"
+        _atomic_write_text(target, next_text)
+    return {"ok": True, "ledger_path": str(target), "total_lessons": len(existing_lines) + 1, "entry": entry}
+
+
+def summarize_lessons(*, ledger_path: Path | None = None, min_occurrences: int = 2) -> dict[str, Any]:
+    target = _default_lessons_ledger_path(ledger_path)
+    if not target.is_file():
+        return {
+            "ok": True,
+            "ledger_path": str(target),
+            "total_lessons": 0,
+            "by_failure_class": {},
+            "mother_machine_candidates": [],
+        }
+    by_class: dict[str, dict[str, Any]] = {}
+    total = 0
+    for raw in target.read_text(encoding="utf-8").splitlines():
+        line = raw.strip()
+        if not line:
+            continue
+        rec = json.loads(line)
+        total += 1
+        fc = str(rec.get("failure_class") or "unknown")
+        bucket = by_class.setdefault(fc, {"count": 0, "agents": set(), "rules": []})
+        bucket["count"] += 1
+        if rec.get("target_agent_id"):
+            bucket["agents"].add(str(rec["target_agent_id"]))
+        rule = rec.get("preventive_template_rule")
+        if rule and rule not in bucket["rules"]:
+            bucket["rules"].append(rule)
+
+    serialized_by_class: dict[str, Any] = {}
+    candidates: list[dict[str, Any]] = []
+    for fc, info in sorted(by_class.items(), key=lambda kv: (-kv[1]["count"], kv[0])):
+        agents_sorted = sorted(info["agents"])
+        serialized_by_class[fc] = {
+            "count": info["count"],
+            "distinct_agent_count": len(agents_sorted),
+            "agents": agents_sorted,
+            "proposed_rules": info["rules"],
+        }
+        if info["count"] >= min_occurrences or len(agents_sorted) >= min_occurrences:
+            candidates.append(
+                {
+                    "failure_class": fc,
+                    "occurrences": info["count"],
+                    "affected_agents": agents_sorted,
+                    "recommended_oma_upgrade": info["rules"][0]
+                    if info["rules"]
+                    else f"Promote '{fc}' guard into oma_toolkit scaffold & diagnose-repo.",
+                }
+            )
+    return {
+        "ok": True,
+        "ledger_path": str(target),
+        "total_lessons": total,
+        "by_failure_class": serialized_by_class,
+        "mother_machine_candidates": candidates,
+    }
+
+
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="OMA v2.3 Blueprint Scaffold & Evidence Diagnosis CLI")
+    parser = argparse.ArgumentParser(description="OMA v2.4 Autonomous Agent Engineering & Evolution CLI")
     sub = parser.add_subparsers(dest="cmd", required=True)
 
-    p_sc = sub.add_parser("scaffold", help="Generate a v2.3 Zero-Touch Open Base OPL package")
+    p_sc = sub.add_parser("scaffold", help="Generate or complement a v2.4 Zero-Touch Open Base OPL package")
     p_sc.add_argument("--id", required=True)
     p_sc.add_argument("--intent", default="agent", choices=["agent", "app", "extension", "channel"])
     p_sc.add_argument("--runtime", default="python", choices=["python", "node"])
+    p_sc.add_argument("--mode", default="create", choices=["create", "complement"])
+    p_sc.add_argument("--force", action="store_true", help="Allow overwriting existing package surfaces in create mode")
     p_sc.add_argument("--output", "--target", dest="output", required=True, type=Path)
     p_sc.add_argument("--title-zh", default=None)
     p_sc.add_argument("--title-en", default=None)
 
-    p_diag = sub.add_parser("diagnose-repo", help="Audit an OPL repository for v2.3 conformance and anti-patterns")
+    p_adopt = sub.add_parser("adopt-repo", help="Take over an existing repository non-destructively and record baseline")
+    p_adopt.add_argument("--repo", required=True, type=Path)
+    p_adopt.add_argument("--id", default=None)
+    p_adopt.add_argument("--no-complement", action="store_true", help="Inspect only without backfilling missing v2.3 surfaces")
+
+    p_diag = sub.add_parser("diagnose-repo", help="Audit an OPL repository for v2.4 conformance, runtime health, and anti-patterns")
     p_diag.add_argument("--repo", required=True, type=Path)
+    p_diag.add_argument("--no-runtime-probe", action="store_true")
+    p_diag.add_argument("--strict-behavioral", action="store_true")
     p_diag.add_argument("--json", action="store_true")
+
+    p_ver = sub.add_parser("verify-agent", help="Run closed-loop diagnosis, behavioral evaluation, and optional baseline comparison")
+    p_ver.add_argument("--repo", required=True, type=Path)
+    p_ver.add_argument("--baseline", default=None, type=Path)
+    p_ver.add_argument("--state-dir", default=None, type=Path)
+    p_ver.add_argument("--require-behavioral-cases", action="store_true")
+
+    p_rec = sub.add_parser("record-lesson", help="Record an engineering failure & repair lesson for OMA Layer-3 self-evolution")
+    p_rec.add_argument("--agent-id", required=True)
+    p_rec.add_argument("--failure-class", required=True)
+    p_rec.add_argument("--summary", required=True)
+    p_rec.add_argument("--repair", required=True)
+    p_rec.add_argument("--rule", default=None)
+    p_rec.add_argument("--ledger", default=None, type=Path)
+
+    p_sum = sub.add_parser("summarize-lessons", help="Aggregate cross-agent failure lessons to surface OMA mother-machine upgrades")
+    p_sum.add_argument("--ledger", default=None, type=Path)
+    p_sum.add_argument("--min-occurrences", default=2, type=int)
 
     args = parser.parse_args(argv)
     if args.cmd == "scaffold":
@@ -727,14 +1652,57 @@ def main(argv: list[str] | None = None) -> int:
             pkg_id=args.id,
             intent=args.intent,
             runtime=args.runtime,
+            mode=args.mode,
+            force=args.force,
             title_zh=args.title_zh,
             title_en=args.title_en,
         )
         print(json.dumps(res, indent=2, ensure_ascii=False))
+        return int(res.get("exit_code", 0 if res["ok"] else 2))
+
+    if args.cmd == "adopt-repo":
+        res = adopt_repo(
+            args.repo,
+            complement=not args.no_complement,
+            pkg_id_override=args.id,
+        )
+        print(json.dumps(res, indent=2, ensure_ascii=False))
+        return int(res.get("exit_code", 0 if res["ok"] else 1))
+
+    if args.cmd == "diagnose-repo":
+        res = diagnose_repo(
+            args.repo.resolve(),
+            probe_runtime=not args.no_runtime_probe,
+            strict_behavioral=args.strict_behavioral,
+        )
+        print(json.dumps(res, indent=2, ensure_ascii=False))
+        return 0 if res["ok"] else 1
+
+    if args.cmd == "verify-agent":
+        res = verify_agent(
+            args.repo,
+            baseline_dir=args.baseline,
+            state_dir=args.state_dir,
+            require_behavioral_cases=args.require_behavioral_cases,
+        )
+        print(json.dumps(res, indent=2, ensure_ascii=False))
+        return int(res.get("exit_code", 0 if res["ok"] else 1))
+
+    if args.cmd == "record-lesson":
+        res = record_lesson(
+            target_agent_id=args.agent_id,
+            failure_class=args.failure_class,
+            summary=args.summary,
+            repair_applied=args.repair,
+            preventive_template_rule=args.rule,
+            ledger_path=args.ledger,
+        )
+        print(json.dumps(res, indent=2, ensure_ascii=False))
         return 0
-    res = diagnose_repo(args.repo.resolve())
+
+    res = summarize_lessons(ledger_path=args.ledger, min_occurrences=args.min_occurrences)
     print(json.dumps(res, indent=2, ensure_ascii=False))
-    return 0 if res["ok"] else 1
+    return 0
 
 
 if __name__ == "__main__":

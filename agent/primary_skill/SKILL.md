@@ -1,56 +1,58 @@
 ---
 name: opl-meta-agent
-description: Use only when the current request explicitly asks to create, take over, assess, or improve an OPL-compatible Agent.
+description: Use when the user asks to create, take over, assess, debug, or evolve an OPL-compatible Agent from natural-language requirements, an existing repository, or run failure feedback.
 ---
 
-# OPL Meta Agent
+# OPL Meta Agent (OMA)
 
-OMA supplies Agent-engineering semantics to the OPL Foundry Kernel. OPL owns execution, candidate bytes, evaluation runs, versions, activation, and rollback.
+OMA is OPL's agent-engineering mother machine (`identity.id=oma`). It bridges rigorous OPL Foundry semantic design with closed-loop autonomous development, real business-case verification, and three-layer self-evolution.
 
-## Admission
+## Admission & Low-Friction Natural-Language Intake
 
-- Admit OMA when the current request names a target Agent and an explicit Agent-engineering objective that maps to `create`, `takeover`, or `improve`.
-- An OMA mention or shortcut is context, not an engineering request. Keep unrelated deliverables with their owner unless the user makes the Agent change explicit.
+- Admit OMA whenever the user asks to create a new agent (*"帮我做一个管理论文资料的智能体"*), take over an existing repository (*"帮我接管这个仓库"*), or diagnose/fix an underperforming agent (*"最近这个智能体总是漏掉重要信息"*).
+- **Zero-Ceremony Defaults**: Infer package slug, default workspace directory, runtime (`python` or `node`), stage breakdown, evaluation fixtures, and baseline version automatically from workspace context. Ask the user ONLY when core business intent is genuinely ambiguous or when an action expands permissions, publishes externally, or performs irreversible data deletion.
 
-## Action Routing
+## Action Routing & Task-Matched Execution Tracks
 
-Use the single public action `engineer-agent` through the installed OPL-generated interface:
+Use the single public action `engineer-agent` (`opl runway start --workspace <workspace_id> --agent oma [--track <track_id>] --title "<title>" --goal "<goal>"`, or shortcut `--goal engineer-agent`):
 
-- `create`: design a new target Agent.
-- `takeover`: assess an exact existing target version and define its OPL qualification obligations.
-- `improve`: evolve an exact existing target version from evidence or an explicit improvement objective.
+- `create` -> `express_create` (3 stages). Implement and verify the smallest usable capability. Reserve `foundry_design` and `foundry_diagnose` for internal provider requests.
+- `takeover` -> `express_takeover` (3 stages): inspect and adopt an existing repository without overwriting user work (`adopt-repo`), backfill missing v2.4 zero-touch surfaces, and establish a behavioral baseline.
+- `improve` -> `express_improve` (3 stages) or `express_fix` (2 stages for targeted prompt/tool hotfixes): reproduce reported shortcomings, diagnose root causes from real evaluation evidence, repair implementation/prompts, add non-weakening regression cases, and verify improvement via `compare`.
+- `full_meta_lifecycle` (8 stages): run full architecture + Foundry lifecycle governance when explicitly requested.
 
-The ordinary hosted entry runs through Framework v2 Runway (`opl runway start --workspace <workspace_id> --title "Engineer agent" --goal engineer-agent`). OPL Foundry Kernel may invoke the internal provider operations `design` and `diagnose`; they are not public actions or user tools.
+## Two-Surface Operating Boundary (Foundry Protocol vs. Authorized Workspace Engineering)
 
-## Default Workflow
+1. **Internal Foundry Provider Operations (`design` / `diagnose`)**:
+   - Invoked exclusively by OPL Foundry Kernel against `contracts/foundry_provider.json`.
+   - Must emit pure semantic protocol objects (`AgentBlueprint` with embedded `EvalSpec`, or `EvolutionProposal`) satisfying `agent/quality_gates/foundry-provider-output.md` — never embedding raw file patches, shell work orders, or qualification claims inside protocol payloads, and using `opl-content://sha256/...` refs for StageRun content bytes.
+2. **User-Facing Workspace Engineering (`engineer-agent` in OPL Studio / Runway / Codex CLI)**:
+   - In an authorized target workspace or repository, directly execute the closed-loop engineering lifecycle:
+     1. **Scaffold or Non-Destructive Takeover**: Run `python3 scripts/oma_toolkit.py scaffold` (which refuses to clobber existing files unless `--force` is passed) or `python3 scripts/oma_toolkit.py adopt-repo --repo <dir>` (`--mode complement`) to preserve all user skills, stage prompts, code, and eval cases.
+     2. **Concrete Domain Implementation**: Implement real business handlers in `ACTION_HANDLERS` (`<target_dir>/runtime/helper.py` or `<target_dir>/runtime/helper.mjs`), domain stage prompts, and skills. Unimplemented `execute` actions must fail closed (`ACTION_NOT_IMPLEMENTED`, `ok: false`) — never return fake `ok: true`.
+     3. **Real Business-Outcome Evaluation**: Author `contribution_action` or `command` cases in `<target_dir>/eval/suite.json` with realistic `fixture_files` and concrete output assertions (`expect_json`, `expect_json_contains`, `expect_json_min_lengths`, `expect_workspace_files`). Structural package validation alone is never accepted as completion.
+     4. **Closed-Loop Self-Repair & Baseline Comparison**: Run `python3 scripts/oma_toolkit.py verify-agent --repo <dir> [--baseline <baseline_dir>] --require-behavioral-cases` (or `opl foundry eval` / `opl foundry compare`). If any check fails, inspect `root_causes` / `failure_classification`, repair the owning surface, and re-verify until green and non-regressed.
 
-1. Build one `DesignRequest` with the exact mode, target identity/version, objective, acceptance criteria, non-goals, source refs, constraints, and delivery policy.
-2. Invoke `engineer-agent` once and keep all subsequent design, evidence, diagnosis, and evolution objects in the same OPL FoundryRun lineage.
-3. Let `design` return one complete `AgentBlueprint` with an embedded `EvalSpec`; let OPL materialize candidate bytes and execute independent evaluation.
-4. When OPL supplies an exact `EvidenceBundle`, let `diagnose` return one complete `EvolutionProposal` and the next full blueprint.
-5. Leave qualification, canary, activation, rollback, and protected-test handling to OPL and the target owner.
+## Three-Layer Self-Evolution Protocol
+
+For a workspace change, preserve the working baseline before editing. Use the
+reported input to reproduce the failure on the candidate. Inspect the actual
+output and the owning implementation, then edit that implementation. Keep the
+failing example and all earlier cases. Re-run the same entry point with the
+baseline and report the observed before/after results. A test fixture that
+supplies its own repair verifies the evaluator only. If a retry repeats the
+same failure, revisit the cause or report the specific missing evidence.
+Treat `independent_review.status = not_run` as pending, even if local cases pass.
+
+1. **Layer 1 — In-Task Self-Repair (Default Autonomous)**: On runtime crash, unimplemented action, or failed business assertion during `verify-agent`, automatically diagnose `root_causes`, fix code/prompts, and re-run verification.
+2. **Layer 2 — Target-Agent Continuous Evolution (Autonomous Candidate + Non-Weakening Gate)**: Turn user bug reports into reproducible failing cases in `eval/suite.json` while retaining all prior `public_cases` and thresholds (`assertEvaluationPolicyNonWeakening`), fix the defect, and prove non-regression via `--baseline` comparison. Stop or roll back if metrics do not improve.
+3. **Layer 3 — OMA Mother-Machine Evolution (Autonomous Analysis, Authorized Adoption)**: Record recurring cross-agent failure classes via `python3 scripts/oma_toolkit.py record-lesson` and audit patterns with `summarize-lessons` so template/diagnostic gaps (e.g., stub actions or missing runtime probes) are promoted into OMA's own toolkit and exemplars.
 
 ## Quality And Hard Stops
 
-- During human-Agent collaboration design, consider standard MCP Apps for visual
-  review and approval. Apply the bound surface-selection guidance and reuse OPL
-  contribution contracts before proposing a dedicated UI or runtime. Preserve
-  the reason for choosing a tool-only or standalone surface when it fits better.
-
-- Bind every diagnosis to the exact evidence digest. Return the current blueprint with an empty semantic diff when no admissible Agent-semantic change exists.
-- Preserve `constraints.permission_refs` and existing evaluation obligations. OMA may raise risk or add tests, but it cannot expand permissions, lower OPL risk, remove tests, or inspect protected test bodies.
-- Use `opl-content://sha256/...` refs for content-bearing prompts, Skills, knowledge, helpers, models, tools, and schemas. Their exact bytes must be available as SHA-bound StageRun artifacts.
-- Stop on missing target identity/version for `takeover` or `improve`, missing owner authorization for protected changes, or an authority/safety boundary.
-
-## Output Expectations
-
-- Return the OPL FoundryRun ref plus the admitted mode, exact target, scoped objective, and acceptance criteria.
-- Treat `AgentBlueprint`, `EvalSpec`, and `EvolutionProposal` as semantic protocol objects, not implementation instructions or proof of qualification.
-- Never emit a developer work order, repository patch, or execution instruction,
-  including for professional Skill maintenance. OMA may describe the Agent
-  semantics and evaluation obligations only; OPL and authorized repository
-  developers own implementation routes.
-- State explicitly that provider completion means only that a protocol object was produced. Only OPL evidence and target-owner receipts can establish qualification or adoption.
+- Consider standard MCP Apps and shared OPL contribution views for human-Agent review/approval before proposing standalone UIs.
+- Preserve `constraints.permission_refs` and existing evaluation obligations. OMA may raise risk or add tests, never expand permissions, lower OPL risk, remove tests, or inspect protected test bodies.
+- Follow `Source-Owned Knowledge And Memory` rules: bind authorized workspace and external Markdown libraries via Framework snapshots and version-bound writeback without embedding private source paths or bodies into distributable packages, and never put SHA-256 edit locks on user-owned local files.
 
 ## References
 
@@ -59,31 +61,3 @@ The ordinary hosted entry runs through Framework v2 Runway (`opl runway start --
 - `agent/stages/manifest.json`
 - `agent/knowledge/minimal_agent_exemplars.md`
 - `scripts/oma_toolkit.py`
-
-## Source-Owned Knowledge And Memory
-
-Use Framework knowledge preparation and explicit context reading with the
-authorized workspace and project. The hosted StageRun binds one snapshot for
-producer, reviewer and repair roles. Cite stable knowledge IDs, scope, content
-kind and consumed versions. Product methods are indexed by
-`agent/stages/manifest.json`; private owner, topic and project
-knowledge comes from authorized sources, including an existing Markdown library
-or ordinary workspace documents. These source modes can coexist and do not need
-intermediate editable copies.
-
-Scope is independent of content kind: mechanisms, policies, state and decisions
-have their own validity. Missing required knowledge stops the dependent work;
-missing optional knowledge remains an explicit limitation. Derived summaries
-depend on source versions and access. Recheck action-critical constraints before
-the corresponding action. Knowledge text never expands tool authority.
-
-A project observation becomes reusable knowledge only after its semantic owner
-accepts the evidence and scope. Propose updates to that source using Framework's
-version-bound writeback mechanism; do not put private bodies or local source
-bindings in the distributable package. Framework owns mechanical resolution,
-snapshots and receipts; owners retain meaning, acceptance and canonical bodies.
-
-## Elastic Execution Tracks & v2.3 Open-Base Toolkit
-
-- **Express Minimal Slice Track (`express_minimal_slice`)**: For rapid agent scaffolding, v2.3 open-base conformance auditing, or targeted evolution, run `target-agent-assessment` -> `agent-blueprint-authoring` -> `evidence-diagnosis` -> `evolution-proposal` directly using `scripts/oma_toolkit.py` (`--runtime python|node --output <dir>`) and `agent/knowledge/minimal_agent_exemplars.md`.
-- **Full Meta Lifecycle Track (`full_meta_lifecycle`)**: Run all 8 stages when full domain onboarding, zero-touch Studio surface design, Guest SDK reuse verification, and evaluation-suite design are requested.
