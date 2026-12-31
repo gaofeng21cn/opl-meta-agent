@@ -5,7 +5,7 @@ repeat repository status, prescribe future tasks, or confer permission to run,
 activate, release, or adopt an Agent.
 
 The source declares the public/provider boundary in
-[`action_catalog.json`](../../contracts/action_catalog.json) and
+[`action_catalog.json`](../../opl-package.json) and
 [`foundry_provider.json`](../../contracts/foundry_provider.json). The design and
 improve fixture suites exercise protocol objects, lineage, and non-weakening
 semantics. Their conformance is separate from a real model producing and

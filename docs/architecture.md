@@ -186,7 +186,7 @@ The Framework Foundry provider adapter supplies an operation-scoped output
 contract to StageRun. Its immutable reviewer snapshot contains the raw protocol
 object and all referenced content bytes; a review report cannot replace those
 artifacts. OMA declares review dimensions and dependency edges in
-[`epistemic_review_adoption.json`](../contracts/epistemic_review_adoption.json).
+[`epistemic_review_adoption.json`](../contracts/foundry_provider.json).
 Framework evaluates generic currentness and manages review attempts. Exact
 hashes locate transport bytes; only semantic dependency changes invalidate
 affected reviews. These source contracts do not establish live model acceptance.
