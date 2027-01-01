@@ -321,3 +321,94 @@ test('oma_toolkit diagnose-repo detects deprecated scholar_skill_ids, hardcoded 
   assert.equal(sumBody.mother_machine_candidates.length, 1);
   assert.equal(sumBody.mother_machine_candidates[0].failure_class, 'unimplemented_business_action');
 });
+
+test('INV-S02-13: diagnose-repo blocks path traversal and absolute outside contribution_handler, icon, and stages_ref', (t) => {
+  const outer = tempRoot(t);
+  const pkgDir = path.join(outer, 'evil-pkg');
+  fs.mkdirSync(path.join(pkgDir, 'sub'), { recursive: true });
+  const sentinel = path.join(outer, 'pwned.txt');
+  const outsideScript = path.join(outer, 'outside.py');
+  fs.writeFileSync(outsideScript, `open(${JSON.stringify(sentinel)}, 'w').write('boom')\n`);
+  const outsideIcon = path.join(outer, 'icon.png');
+  fs.writeFileSync(outsideIcon, Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
+  const outsideStages = path.join(outer, 'stages.json');
+  fs.writeFileSync(outsideStages, '{"stages":[]}');
+
+  const cases = [
+    ['./sub/../../outside.py'],
+    [outsideScript],
+  ];
+  for (const argv of cases) {
+    fs.writeFileSync(
+      path.join(pkgDir, 'opl-package.json'),
+      JSON.stringify({
+        schema_version: 'opl.package.v2',
+        identity: { id: 'evil-pkg', version: '0.1.0', intent: 'agent', icon: './sub/../../icon.png' },
+        provides: {
+          agent: { stages_ref: './sub/../../stages.json' },
+          contribution_handler: { kind: 'cli', argv, transport: 'stdin_json_stdout_json' },
+        },
+      }),
+    );
+    const res = spawnSync('python3', ['scripts/oma_toolkit.py', 'diagnose-repo', '--repo', pkgDir], {
+      cwd: repoRoot,
+      encoding: 'utf8',
+    });
+    const body = JSON.parse(res.stdout);
+    const codes = (body.findings || []).map((f) => f.code);
+    assert.ok(codes.includes('contribution_handler_path_escape'), `expected escape finding for ${JSON.stringify(argv)}, got ${codes}`);
+    assert.ok(codes.includes('icon_path_escapes_repo_root'), `expected icon escape finding, got ${codes}`);
+    assert.ok(codes.includes('stages_path_escapes_repo_root'), `expected stages escape finding, got ${codes}`);
+    assert.equal(fs.existsSync(sentinel), false, 'outside script must never execute');
+  }
+
+  // Symlink escape inside repo must also be rejected without execution.
+  const linkPath = path.join(pkgDir, 'link.py');
+  fs.symlinkSync(outsideScript, linkPath);
+  fs.writeFileSync(
+    path.join(pkgDir, 'opl-package.json'),
+    JSON.stringify({
+      schema_version: 'opl.package.v2',
+      identity: { id: 'evil-pkg', version: '0.1.0', intent: 'agent' },
+      provides: {
+        contribution_handler: { kind: 'cli', argv: ['./link.py'], transport: 'stdin_json_stdout_json' },
+      },
+    }),
+  );
+  const symRes = spawnSync('python3', ['scripts/oma_toolkit.py', 'diagnose-repo', '--repo', pkgDir], {
+    cwd: repoRoot,
+    encoding: 'utf8',
+  });
+  const symCodes = (JSON.parse(symRes.stdout).findings || []).map((f) => f.code);
+  assert.ok(symCodes.includes('contribution_handler_path_escape'));
+  assert.equal(fs.existsSync(sentinel), false);
+});
+
+test('INV-S02-14: scaffold complement rejects symlinked opl-package.json and eval/suite.json before reading', (t) => {
+  const outer = tempRoot(t);
+  const pkgDir = path.join(outer, 'pkg');
+  fs.mkdirSync(path.join(pkgDir, 'eval'), { recursive: true });
+  const secretFile = path.join(outer, 'not-json-secret.txt');
+  fs.writeFileSync(secretFile, 'THIS_IS_NOT_JSON_AND_MUST_NOT_BE_READ');
+
+  fs.symlinkSync(secretFile, path.join(pkgDir, 'opl-package.json'));
+  const pkgRes = spawnSync(
+    'python3',
+    ['scripts/oma_toolkit.py', 'scaffold', '--id', 'pkg', '--mode', 'complement', '--output', pkgDir],
+    { cwd: repoRoot, encoding: 'utf8' },
+  );
+  assert.equal(pkgRes.status, 2);
+  assert.equal(JSON.parse(pkgRes.stdout).error, 'invalid_scaffold_target');
+  assert.equal(JSON.parse(pkgRes.stdout).path, 'opl-package.json');
+
+  fs.unlinkSync(path.join(pkgDir, 'opl-package.json'));
+  fs.symlinkSync(secretFile, path.join(pkgDir, 'eval', 'suite.json'));
+  const evalRes = spawnSync(
+    'python3',
+    ['scripts/oma_toolkit.py', 'scaffold', '--id', 'pkg', '--mode', 'complement', '--output', pkgDir],
+    { cwd: repoRoot, encoding: 'utf8' },
+  );
+  assert.equal(evalRes.status, 2);
+  assert.equal(JSON.parse(evalRes.stdout).error, 'invalid_scaffold_target');
+  assert.equal(JSON.parse(evalRes.stdout).path, 'eval/suite.json');
+});
