@@ -679,6 +679,9 @@ def _scaffold_locked(output_dir, pkg_id, intent, runtime, mode, force, title_zh,
 
         eval_path = output_dir / "eval" / "suite.json"
         default_suite = _default_eval_suite(intent=intent, has_contribution_handler=True)
+        if complement_only:
+            if not _is_safe_scaffold_target(output_dir, "eval/suite.json"):
+                return {"ok": False, "exit_code": 2, "error": "invalid_scaffold_target", "path": "eval/suite.json"}
         if complement_only and eval_path.is_file():
             try:
                 existing_suite = json.loads(eval_path.read_text(encoding="utf-8"))
@@ -705,6 +708,9 @@ def _scaffold_locked(output_dir, pkg_id, intent, runtime, mode, force, title_zh,
             )
 
     pkg_file = output_dir / "opl-package.json"
+    if complement_only:
+        if not _is_safe_scaffold_target(output_dir, "opl-package.json"):
+            return {"ok": False, "exit_code": 2, "error": "invalid_scaffold_target", "path": "opl-package.json"}
     if complement_only and pkg_file.is_file():
         existing_pkg = json.loads(pkg_file.read_text(encoding="utf-8"))
         changed_pkg = False
@@ -773,8 +779,7 @@ def _scaffold_locked(output_dir, pkg_id, intent, runtime, mode, force, title_zh,
     existing = []
     for rel in [*pending, *updates]:
         target = output_dir / rel
-        if (target.is_symlink() or target.resolve() != output_dir.resolve() / rel
-                or (target.exists() and not target.is_file())):
+        if not _is_safe_scaffold_target(output_dir, rel):
             return {"ok": False, "exit_code": 2, "error": "invalid_scaffold_target", "path": rel}
         if target.exists():
             existing.append(rel)
@@ -832,6 +837,73 @@ def _build_probe_env(tmp_ws: Path) -> dict[str, str]:
     return env
 
 
+ALLOWED_PROBE_INTERPRETERS = frozenset({"node", "python", "python3", "sh", "bash", "env"})
+STANDARD_SYSTEM_BIN_DIRS = frozenset({
+    Path("/bin"),
+    Path("/usr/bin"),
+    Path("/usr/local/bin"),
+    Path("/opt/homebrew/bin"),
+})
+
+
+def _has_symlink_component(base: Path, rel_path: Path) -> bool:
+    cur = base
+    for part in rel_path.parts:
+        if part in ("", "."):
+            continue
+        cur = cur / part
+        if cur.is_symlink():
+            return True
+    return False
+
+
+def _resolve_contained_path(
+    repo_root: Path,
+    raw_ref: str,
+    *,
+    reject_symlinks: bool = True,
+) -> tuple[Path | None, str | None]:
+    """Resolve a relative reference strictly inside repo_root without lstrip('./') bugs."""
+    if not isinstance(raw_ref, str) or not raw_ref or "\x00" in raw_ref:
+        return None, "invalid_path"
+    if os.path.isabs(raw_ref) or raw_ref.startswith(("/", "\\")):
+        return None, "absolute_path"
+    if re.match(r"^[A-Za-z]:[\\/]", raw_ref):
+        return None, "absolute_path"
+    rel_text = raw_ref
+    while rel_text.startswith("./"):
+        rel_text = rel_text.removeprefix("./")
+    if not rel_text:
+        return None, "empty_path"
+    rel_path = Path(rel_text)
+    if reject_symlinks and _has_symlink_component(repo_root, rel_path):
+        return None, "symlink_escape"
+    root_resolved = repo_root.resolve()
+    cand_resolved = (root_resolved / rel_path).resolve()
+    if not cand_resolved.is_relative_to(root_resolved) or cand_resolved == root_resolved:
+        return None, "path_escape"
+    return cand_resolved, None
+
+
+def _is_safe_scaffold_target(output_dir: Path, rel: str) -> bool:
+    rel_path = Path(rel)
+    if rel_path.is_absolute() or ".." in rel_path.parts:
+        return False
+    if _has_symlink_component(output_dir, rel_path):
+        return False
+    target = output_dir / rel
+    if target.resolve() != output_dir.resolve() / rel:
+        return False
+    if target.exists() and not target.is_file():
+        return False
+    return True
+
+
+def _is_allowlisted_system_interpreter(raw_tok: str) -> bool:
+    p = Path(raw_tok)
+    return p.is_absolute() and p.name in ALLOWED_PROBE_INTERPRETERS and p.parent in STANDARD_SYSTEM_BIN_DIRS
+
+
 def _probe_contribution_handler(
     repo_root: Path,
     ch: dict[str, Any],
@@ -853,17 +925,122 @@ def _probe_contribution_handler(
         )
         return findings, broken_refs
 
+    root_resolved = repo_root.resolve()
     resolved_argv: list[str] = []
     for idx, raw_tok in enumerate(argv):
         tok = str(raw_tok)
-        if tok.startswith(("./", "../")) or (idx == 0 and "/" in tok and not os.path.isabs(tok)):
-            cand = repo_root / tok.lstrip("./")
-            if not cand.is_file():
-                broken_refs.append({"source": "opl-package.json:provides.contribution_handler", "missing_ref": tok})
+        if "\x00" in tok:
+            findings.append(
+                {
+                    "severity": "error",
+                    "code": "contribution_handler_path_escape",
+                    "detail": f"contribution_handler argv[{idx}] contains null byte",
+                }
+            )
+            return findings, broken_refs
+        if idx == 0:
+            if os.path.isabs(tok) or tok.startswith(("/", "\\")) or re.match(r"^[A-Za-z]:[\\/]", tok):
+                if _is_allowlisted_system_interpreter(tok):
+                    resolved_argv.append(tok)
+                    continue
+                cand_abs = Path(tok)
+                if cand_abs.is_absolute() and not cand_abs.is_symlink():
+                    try:
+                        rel_inside = cand_abs.relative_to(repo_root)
+                    except ValueError:
+                        try:
+                            rel_inside = cand_abs.relative_to(root_resolved)
+                        except ValueError:
+                            rel_inside = None
+                    if rel_inside is not None:
+                        cand, err = _resolve_contained_path(repo_root, rel_inside.as_posix())
+                        if err is None and cand is not None:
+                            if not cand.is_file():
+                                broken_refs.append({"source": "opl-package.json:provides.contribution_handler", "missing_ref": tok})
+                                return findings, broken_refs
+                            resolved_argv.append(str(cand))
+                            continue
+                findings.append(
+                    {
+                        "severity": "error",
+                        "code": "contribution_handler_path_escape",
+                        "detail": f"contribution_handler argv[0] '{tok}' escapes repository root and is not an allowlisted interpreter",
+                    }
+                )
                 return findings, broken_refs
-            resolved_argv.append(str(cand))
+            if tok.startswith(("./", "../")) or "/" in tok:
+                cand, err = _resolve_contained_path(repo_root, tok)
+                if err is not None or cand is None:
+                    findings.append(
+                        {
+                            "severity": "error",
+                            "code": "contribution_handler_path_escape",
+                            "detail": f"contribution_handler argv[0] '{tok}' escapes repository root ({err})",
+                        }
+                    )
+                    return findings, broken_refs
+                if not cand.is_file():
+                    broken_refs.append({"source": "opl-package.json:provides.contribution_handler", "missing_ref": tok})
+                    return findings, broken_refs
+                resolved_argv.append(str(cand))
+            elif tok in ALLOWED_PROBE_INTERPRETERS:
+                resolved_argv.append(tok)
+            else:
+                findings.append(
+                    {
+                        "severity": "error",
+                        "code": "contribution_handler_path_escape",
+                        "detail": f"contribution_handler argv[0] '{tok}' must be contained in the package or an allowlisted interpreter",
+                    }
+                )
+                return findings, broken_refs
         else:
-            resolved_argv.append(tok)
+            if tok.startswith(("./", "../")):
+                cand, err = _resolve_contained_path(repo_root, tok)
+                if err is not None or cand is None:
+                    findings.append(
+                        {
+                            "severity": "error",
+                            "code": "contribution_handler_path_escape",
+                            "detail": f"contribution_handler argv[{idx}] '{tok}' escapes repository root ({err})",
+                        }
+                    )
+                    return findings, broken_refs
+                if not cand.is_file():
+                    broken_refs.append({"source": "opl-package.json:provides.contribution_handler", "missing_ref": tok})
+                    return findings, broken_refs
+                resolved_argv.append(str(cand))
+            elif os.path.isabs(tok) or tok.startswith(("/", "\\")) or re.match(r"^[A-Za-z]:[\\/]", tok):
+                if Path(str(argv[0])).name == "env" and _is_allowlisted_system_interpreter(tok):
+                    resolved_argv.append(tok)
+                    continue
+                cand_abs = Path(tok)
+                if cand_abs.is_absolute():
+                    try:
+                        rel_inside = cand_abs.relative_to(repo_root)
+                    except ValueError:
+                        try:
+                            rel_inside = cand_abs.relative_to(root_resolved)
+                        except ValueError:
+                            rel_inside = None
+                    if rel_inside is not None:
+                        cand, err = _resolve_contained_path(repo_root, rel_inside.as_posix())
+                        if err is None and cand is not None:
+                            if not cand.is_file():
+                                broken_refs.append({"source": "opl-package.json:provides.contribution_handler", "missing_ref": tok})
+                                return findings, broken_refs
+                            resolved_argv.append(str(cand))
+                            continue
+                findings.append(
+                    {
+                        "severity": "error",
+                        "code": "contribution_handler_path_escape",
+                        "detail": f"contribution_handler argv[{idx}] '{tok}' escapes repository root",
+                    }
+                )
+                return findings, broken_refs
+            else:
+                resolved_argv.append(tok)
 
     with tempfile.TemporaryDirectory(prefix="oma-diag-probe-") as tmp_dir:
         tmp_ws = Path(tmp_dir)
@@ -1026,8 +1203,16 @@ def diagnose_repo(
 
     icon_rel = identity.get("icon")
     if isinstance(icon_rel, str) and icon_rel.strip():
-        icon_path = repo_root / icon_rel.lstrip("./")
-        if not icon_path.is_file():
+        icon_path, icon_err = _resolve_contained_path(repo_root, icon_rel.strip())
+        if icon_err is not None or icon_path is None:
+            findings.append(
+                {
+                    "severity": "error",
+                    "code": "icon_path_escapes_repo_root",
+                    "detail": f"identity.icon '{icon_rel}' escapes repository root ({icon_err})",
+                }
+            )
+        elif not icon_path.is_file():
             broken_refs.append({"source": "opl-package.json", "missing_ref": icon_rel})
         else:
             size = icon_path.stat().st_size
@@ -1076,8 +1261,16 @@ def diagnose_repo(
     stages_ref = (provides.get("agent") or {}).get("stages_ref")
     manifest_bytes = 0
     if stages_ref:
-        mp = repo_root / stages_ref.lstrip("./")
-        if not mp.is_file():
+        mp, mp_err = _resolve_contained_path(repo_root, str(stages_ref).strip())
+        if mp_err is not None or mp is None:
+            findings.append(
+                {
+                    "severity": "error",
+                    "code": "stages_path_escapes_repo_root",
+                    "detail": f"provides.agent.stages_ref '{stages_ref}' escapes repository root ({mp_err})",
+                }
+            )
+        elif not mp.is_file():
             broken_refs.append({"source": "opl-package.json", "missing_ref": stages_ref})
         else:
             manifest_bytes = mp.stat().st_size
