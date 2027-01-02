@@ -10,6 +10,7 @@ owners establish execution and acceptance.
 | [Architecture](./architecture.md) | Component ownership, Package composition, and protocol flow |
 | [Invariants](./invariants.md) | Semantic and authority constraints that changes must preserve |
 | [Decisions](./decisions.md) | Rationale for the current architectural choices |
+| [Serve Manifest & Harness SSOT](./serve_manifest_and_harness_ssot.md) | `opl.serve_manifest.v1` contract, deterministic derivation rules, and handoff into OPL Serve BuildKit |
 | [Open acceptance work](./active/oma-ideal-state-gap-plan.md) | Unclosed integration and acceptance evidence, its owner, and closure condition |
 | [Semantic pack](../agent/README.md) | Entry to the executable Stage, prompt, method, knowledge, and gate assets |
 
