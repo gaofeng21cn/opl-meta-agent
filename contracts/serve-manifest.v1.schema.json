@@ -1,0 +1,641 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:opl:serve-manifest:v1",
+  "title": "OMA Serve Manifest v1",
+  "description": "Exported manifest bridging an evaluated opl.package.v2 package into OPL Serve BuildKit (opl.service_stack_profile.v1).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "package",
+    "runtime",
+    "io_schema",
+    "ui",
+    "auth_recommendation",
+    "execution",
+    "medical_review_gate",
+    "persistence",
+    "stack_profile_projection"
+  ],
+  "properties": {
+    "schema_version": {
+      "type": "string",
+      "const": "opl.serve_manifest.v1"
+    },
+    "package": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "version",
+        "intent",
+        "package_digest",
+        "foundry_eval_passed"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+        },
+        "version": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "intent": {
+          "type": "string",
+          "enum": [
+            "agent",
+            "app",
+            "extension",
+            "channel"
+          ]
+        },
+        "package_digest": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$"
+        },
+        "foundry_eval_ref": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 256
+        },
+        "foundry_eval_passed": {
+          "type": "boolean"
+        }
+      }
+    },
+    "runtime": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "language",
+        "entrypoint_kind"
+      ],
+      "properties": {
+        "language": {
+          "type": "string",
+          "enum": [
+            "python",
+            "node",
+            "go",
+            "mixed"
+          ]
+        },
+        "min_runtime_abi": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "entrypoint_kind": {
+          "type": "string",
+          "enum": [
+            "action_catalog",
+            "agent_stages",
+            "headless_rpc"
+          ]
+        }
+      }
+    },
+    "io_schema": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "primary_action_id",
+        "actions"
+      ],
+      "properties": {
+        "primary_action_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "actions": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "execution_scope",
+              "input_schema",
+              "output_schema",
+              "streaming",
+              "long_running"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128
+              },
+              "title_zh": {
+                "type": "string",
+                "maxLength": 120
+              },
+              "title_en": {
+                "type": "string",
+                "maxLength": 120
+              },
+              "execution_scope": {
+                "type": "string",
+                "enum": [
+                  "workspace",
+                  "work_item"
+                ]
+              },
+              "input_schema": {
+                "type": "object"
+              },
+              "output_schema": {
+                "type": "object"
+              },
+              "streaming": {
+                "type": "boolean"
+              },
+              "long_running": {
+                "type": "boolean"
+              }
+            }
+          }
+        }
+      }
+    },
+    "ui": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "recommended_template",
+        "allowed_templates",
+        "branding"
+      ],
+      "properties": {
+        "recommended_template": {
+          "$ref": "#/$defs/webuiTemplate"
+        },
+        "allowed_templates": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/webuiTemplate"
+          }
+        },
+        "branding": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "title_zh",
+            "title_en",
+            "summary_zh",
+            "summary_en"
+          ],
+          "properties": {
+            "title_zh": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 120
+            },
+            "title_en": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 120
+            },
+            "summary_zh": {
+              "type": "string",
+              "maxLength": 500
+            },
+            "summary_en": {
+              "type": "string",
+              "maxLength": 500
+            },
+            "icon_ref": {
+              "type": "string",
+              "maxLength": 256
+            },
+            "disclaimer_text_zh": {
+              "type": "string",
+              "maxLength": 1000
+            },
+            "disclaimer_text_en": {
+              "type": "string",
+              "maxLength": 1000
+            }
+          }
+        }
+      }
+    },
+    "auth_recommendation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "recommended_mode",
+        "allowed_modes",
+        "default_quotas"
+      ],
+      "properties": {
+        "recommended_mode": {
+          "$ref": "#/$defs/authMode"
+        },
+        "allowed_modes": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/authMode"
+          }
+        },
+        "default_quotas": {
+          "$ref": "#/$defs/quotas"
+        }
+      }
+    },
+    "execution": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "code_exec_required",
+        "recommended_adapter",
+        "network_egress_policy",
+        "max_exec_seconds",
+        "max_memory_mb"
+      ],
+      "properties": {
+        "code_exec_required": {
+          "type": "boolean"
+        },
+        "recommended_adapter": {
+          "$ref": "#/$defs/codeExecAdapter"
+        },
+        "network_egress_policy": {
+          "type": "string",
+          "enum": [
+            "none",
+            "gateway_only"
+          ]
+        },
+        "max_exec_seconds": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 600
+        },
+        "max_memory_mb": {
+          "type": "integer",
+          "minimum": 64,
+          "maximum": 16384
+        }
+      }
+    },
+    "medical_review_gate": {
+      "$ref": "#/$defs/medicalReviewGate"
+    },
+    "persistence": {
+      "$ref": "#/$defs/persistence"
+    },
+    "stack_profile_projection": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema_version",
+        "webui_template",
+        "isolation_tier",
+        "code_exec",
+        "auth",
+        "medical_review_gate",
+        "persistence",
+        "branding",
+        "source_manifest_ref"
+      ],
+      "properties": {
+        "schema_version": {
+          "type": "string",
+          "const": "opl.service_stack_profile.v1"
+        },
+        "webui_template": {
+          "$ref": "#/$defs/webuiTemplate"
+        },
+        "isolation_tier": {
+          "type": "string",
+          "enum": [
+            "tier_a_shared_process",
+            "tier_b_code_exec"
+          ]
+        },
+        "code_exec": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "adapter",
+            "network_egress",
+            "max_exec_seconds",
+            "max_memory_mb"
+          ],
+          "properties": {
+            "adapter": {
+              "$ref": "#/$defs/codeExecAdapter"
+            },
+            "network_egress": {
+              "type": "string",
+              "enum": [
+                "none",
+                "gateway_only"
+              ]
+            },
+            "max_exec_seconds": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 600
+            },
+            "max_memory_mb": {
+              "type": "integer",
+              "minimum": 64,
+              "maximum": 16384
+            }
+          }
+        },
+        "auth": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "mode",
+            "owner_admin_path",
+            "quotas",
+            "oidc"
+          ],
+          "properties": {
+            "mode": {
+              "$ref": "#/$defs/authMode"
+            },
+            "owner_admin_path": {
+              "type": "string",
+              "pattern": "^/_[a-z0-9][a-z0-9_-]*(?:/[a-z0-9][a-z0-9_-]*)*$",
+              "maxLength": 128
+            },
+            "quotas": {
+              "$ref": "#/$defs/quotas"
+            },
+            "oidc": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "issuer_url",
+                "client_id",
+                "client_secret_ref"
+              ],
+              "properties": {
+                "issuer_url": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "pattern": "^https://[^\\s]+$",
+                  "maxLength": 512
+                },
+                "client_id": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "minLength": 1,
+                  "maxLength": 256
+                },
+                "client_secret_ref": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "pattern": "^[A-Za-z0-9][A-Za-z0-9._/-]{0,127}$"
+                }
+              }
+            }
+          }
+        },
+        "medical_review_gate": {
+          "$ref": "#/$defs/medicalReviewGate"
+        },
+        "persistence": {
+          "$ref": "#/$defs/persistence"
+        },
+        "branding": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "title_zh",
+            "title_en",
+            "summary_zh",
+            "summary_en"
+          ],
+          "properties": {
+            "title_zh": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 120
+            },
+            "title_en": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 120
+            },
+            "summary_zh": {
+              "type": "string",
+              "maxLength": 500
+            },
+            "summary_en": {
+              "type": "string",
+              "maxLength": 500
+            },
+            "disclaimer_text_zh": {
+              "type": "string",
+              "maxLength": 1000
+            },
+            "disclaimer_text_en": {
+              "type": "string",
+              "maxLength": 1000
+            }
+          }
+        },
+        "source_manifest_ref": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "schema_version",
+            "package_id",
+            "package_version",
+            "package_digest",
+            "foundry_eval_passed"
+          ],
+          "properties": {
+            "schema_version": {
+              "type": "string",
+              "const": "opl.serve_manifest.v1"
+            },
+            "package_id": {
+              "type": "string",
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+            },
+            "package_version": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            },
+            "package_digest": {
+              "type": "string",
+              "pattern": "^sha256:[0-9a-f]{64}$"
+            },
+            "foundry_eval_passed": {
+              "type": "boolean"
+            }
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "webuiTemplate": {
+      "type": "string",
+      "enum": [
+        "medical-consult",
+        "research-studio",
+        "chat-copilot",
+        "task-report",
+        "headless-api"
+      ]
+    },
+    "authMode": {
+      "type": "string",
+      "enum": [
+        "public_demo",
+        "invite_code",
+        "email_password",
+        "external_oidc"
+      ]
+    },
+    "codeExecAdapter": {
+      "type": "string",
+      "enum": [
+        "none",
+        "constrained_local",
+        "opensandbox_fabric"
+      ]
+    },
+    "quotas": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "max_requests_per_day",
+        "max_tokens_per_day",
+        "max_storage_mb_per_user",
+        "max_concurrent_sessions_per_user",
+        "max_upload_mb",
+        "retention_days"
+      ],
+      "properties": {
+        "max_requests_per_day": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "max_tokens_per_day": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "max_storage_mb_per_user": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "max_concurrent_sessions_per_user": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "max_upload_mb": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "retention_days": {
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    },
+    "medicalReviewGate": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "enabled",
+        "disclaimer_required",
+        "phi_redaction_level",
+        "review_states",
+        "require_human_signoff_before_release"
+      ],
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "disclaimer_required": {
+          "type": "boolean"
+        },
+        "phi_redaction_level": {
+          "type": "string",
+          "enum": [
+            "none",
+            "metadata_only",
+            "strict_phi"
+          ]
+        },
+        "review_states": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "enum": [
+              "draft",
+              "needs_review",
+              "accepted",
+              "rejected",
+              "unsafe",
+              "unknown",
+              "superseded"
+            ]
+          }
+        },
+        "require_human_signoff_before_release": {
+          "type": "boolean"
+        }
+      }
+    },
+    "persistence": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "root_path",
+        "tenant_isolation",
+        "required_subdirs",
+        "backup_before_upgrade"
+      ],
+      "properties": {
+        "root_path": {
+          "type": "string",
+          "const": "/var/lib/opl-serve"
+        },
+        "tenant_isolation": {
+          "type": "string",
+          "const": "directory_and_sqlite_wal"
+        },
+        "required_subdirs": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"
+          }
+        },
+        "backup_before_upgrade": {
+          "type": "boolean"
+        }
+      }
+    }
+  }
+}

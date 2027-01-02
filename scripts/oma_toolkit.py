@@ -1795,6 +1795,500 @@ def summarize_lessons(*, ledger_path: Path | None = None, min_occurrences: int =
     }
 
 
+SERVE_WEBUI_TEMPLATES = (
+    "medical-consult",
+    "research-studio",
+    "chat-copilot",
+    "task-report",
+    "headless-api",
+)
+SERVE_AUTH_MODES = (
+    "public_demo",
+    "invite_code",
+    "email_password",
+    "external_oidc",
+)
+SERVE_CODE_EXEC_ADAPTERS = (
+    "none",
+    "constrained_local",
+    "opensandbox_fabric",
+)
+SERVE_MEDICAL_REVIEW_STATES = [
+    "draft",
+    "needs_review",
+    "accepted",
+    "rejected",
+    "unsafe",
+    "unknown",
+    "superseded",
+]
+_MEDICAL_KEYWORDS = {
+    "medical", "clinical", "patient", "phi", "diagnosis", "triage",
+    "hospital", "ehr", "prescription", "healthcare", "pathology",
+    "radiology", "oncology", "cardiology", "medicine",
+}
+_CODE_EXEC_TOKENS = {
+    "code_exec", "python_sandbox", "shell_exec", "plotting",
+    "notebook", "subprocess", "sandbox", "jupyter",
+}
+_SERVE_FORBIDDEN_KEY_NAMES = {
+    "api_key", "apikey", "secret", "client_secret", "password",
+    "access_token", "refresh_token", "bearer_token", "private_key",
+    "kubeconfig", "registry_password",
+}
+_SERVE_SECRET_VALUE_RE = re.compile(
+    r"(?:sk-[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9]{20,}|AKIA[0-9A-Z]{16}|-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----)"
+)
+_SERVE_HOST_LEAK_RE = re.compile(
+    r"(?:/Users/[A-Za-z0-9_.-]+|/home/[A-Za-z0-9_.-]+|"
+    r"\b(?:192\.168|10\.\d+|172\.(?:1[6-9]|2\d|3[01])|100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7]))\.\d+\.\d+\b)"
+)
+_DEFAULT_DISCLAIMER_ZH = "本服务生成结果仅供参考与辅助整理，不构成医疗诊断、处方或治疗建议；高风险结论须经授权临床人员复核。"
+_DEFAULT_DISCLAIMER_EN = "Outputs are for assistive review only and do not constitute medical diagnosis, prescription, or treatment advice. High-risk conclusions require authorized clinician review."
+
+
+def _pick_localized(val: Any, lang: str, fallback: str = "") -> str:
+    if isinstance(val, dict):
+        return str(val.get(lang) or val.get("en-US") or val.get("zh-CN") or fallback)
+    if isinstance(val, str) and val.strip():
+        return val.strip()
+    return fallback
+
+
+def _scan_serve_payload_forbidden(obj: Any, path_prefix: str = "$") -> list[str]:
+    violations: list[str] = []
+    if isinstance(obj, dict):
+        for k, v in obj.items():
+            kl = str(k).lower()
+            cur = f"{path_prefix}.{k}"
+            if kl in _SERVE_FORBIDDEN_KEY_NAMES:
+                violations.append(f"forbidden secret-like field {cur}")
+            violations.extend(_scan_serve_payload_forbidden(v, cur))
+    elif isinstance(obj, list):
+        for idx, item in enumerate(obj):
+            violations.extend(_scan_serve_payload_forbidden(item, f"{path_prefix}[{idx}]"))
+    elif isinstance(obj, str):
+        if _SERVE_SECRET_VALUE_RE.search(obj):
+            violations.append(f"secret token literal detected at {path_prefix}")
+        if _SERVE_HOST_LEAK_RE.search(obj):
+            violations.append(f"host path or private IP detected at {path_prefix}")
+    return violations
+
+
+def _normalize_actions(pkg: dict[str, Any], action_catalog: Any | None) -> tuple[list[dict[str, Any]], list[str]]:
+    warnings: list[str] = []
+    raw_actions: list[dict[str, Any]] = []
+    if isinstance(action_catalog, list):
+        raw_actions = [a for a in action_catalog if isinstance(a, dict)]
+    elif isinstance(action_catalog, dict) and isinstance(action_catalog.get("actions"), list):
+        raw_actions = [a for a in action_catalog["actions"] if isinstance(a, dict)]
+    elif action_catalog is None:
+        warnings.append("action_catalog_missing_fallback")
+
+    actions: list[dict[str, Any]] = []
+    for entry in raw_actions:
+        aid = str(entry.get("id") or entry.get("action_id") or "").strip()
+        if not aid:
+            continue
+        scope_obj = entry.get("execution_scope")
+        if isinstance(scope_obj, dict):
+            scope = "work_item" if scope_obj.get("kind") == "work_item" else "workspace"
+        elif scope_obj == "work_item":
+            scope = "work_item"
+        else:
+            scope = "workspace"
+        inp_schema = entry.get("input_schema") if isinstance(entry.get("input_schema"), dict) else {"type": "object"}
+        out_schema = entry.get("output_schema") if isinstance(entry.get("output_schema"), dict) else {"type": "object"}
+        streaming = bool(entry.get("streaming", False))
+        long_running = bool(entry.get("long_running", False))
+        item: dict[str, Any] = {
+            "id": aid,
+            "execution_scope": scope,
+            "input_schema": inp_schema,
+            "output_schema": out_schema,
+            "streaming": streaming,
+            "long_running": long_running,
+        }
+        title_zh = _pick_localized(entry.get("title") or entry.get("name"), "zh-CN", str(entry.get("title_zh") or ""))
+        title_en = _pick_localized(entry.get("title") or entry.get("name"), "en-US", str(entry.get("title_en") or ""))
+        if title_zh:
+            item["title_zh"] = title_zh[:120]
+        if title_en:
+            item["title_en"] = title_en[:120]
+        actions.append(item)
+
+    if not actions:
+        ident = pkg.get("identity") or {}
+        shortcuts = ident.get("home_shortcuts") or []
+        fallback_id = ""
+        if shortcuts and isinstance(shortcuts[0], dict):
+            fallback_id = str(shortcuts[0].get("id") or "").strip()
+        if not fallback_id:
+            fallback_id = str(ident.get("id") or "invoke").strip()
+        actions.append(
+            {
+                "id": fallback_id,
+                "title_zh": _pick_localized(ident.get("name"), "zh-CN", fallback_id)[:120],
+                "title_en": _pick_localized(ident.get("name"), "en-US", fallback_id)[:120],
+                "execution_scope": "workspace",
+                "input_schema": {"type": "object"},
+                "output_schema": {"type": "object"},
+                "streaming": (ident.get("intent") != "channel"),
+                "long_running": False,
+            }
+        )
+    return actions, warnings
+
+
+def _detect_medical_gate(pkg: dict[str, Any], raw_actions: list[dict[str, Any]], forced: bool) -> bool:
+    if forced:
+        return True
+    ident = pkg.get("identity") or {}
+    keywords = {str(k).strip().lower() for k in (ident.get("keywords") or [])}
+    if keywords & _MEDICAL_KEYWORDS:
+        return True
+    provides = pkg.get("provides") or {}
+    domain_tag = str(provides.get("domain") or "").strip().lower()
+    if domain_tag in _MEDICAL_KEYWORDS:
+        return True
+    for act in raw_actions:
+        data_class = act.get("data_class") or []
+        if isinstance(data_class, str):
+            data_class = [data_class]
+        if any(str(dc).strip().lower() in {"phi", "clinical", "patient"} for dc in data_class):
+            return True
+        if bool(act.get("requires_human_review", False)):
+            return True
+    return False
+
+
+def _detect_code_exec_required(pkg: dict[str, Any], raw_actions: list[dict[str, Any]], forced: bool) -> bool:
+    if forced:
+        return True
+    for act in raw_actions:
+        for field in ("side_effects", "capabilities", "requires"):
+            vals = act.get(field) or []
+            if isinstance(vals, str):
+                vals = [vals]
+            if any(str(v).strip().lower() in _CODE_EXEC_TOKENS for v in vals):
+                return True
+    deps = pkg.get("dependencies") or {}
+    dep_pkgs = deps.get("packages") or deps.get("runtimes") or []
+    for item in dep_pkgs:
+        name = str(item.get("id") or item.get("name") or "").strip().lower() if isinstance(item, dict) else str(item).strip().lower()
+        if any(tok in name for tok in ("sandbox", "code-exec", "code_exec", "jupyter")):
+            return True
+    return False
+
+
+def _detect_has_multi_file_artifact_io(raw_actions: list[dict[str, Any]]) -> bool:
+    for act in raw_actions:
+        inp = json.dumps(act.get("input_schema") or {}, ensure_ascii=False).lower()
+        out = json.dumps(act.get("output_schema") or {}, ensure_ascii=False).lower()
+        if ("file" in inp or "upload" in inp or "table" in inp or "document" in inp) and (
+            "chart" in out or "figure" in out or "artifact" in out or "report" in out or "table" in out
+        ):
+            return True
+    return False
+
+
+def _read_eval_receipt(eval_receipt_path: Path | None, allow_draft_preview: bool) -> tuple[bool, str | None, list[str]]:
+    if eval_receipt_path is None:
+        if allow_draft_preview:
+            return False, None, ["draft_preview_without_eval_receipt"]
+        raise ValueError("Refusing export without --eval-receipt showing passed Foundry eval (use --allow-draft-preview for local drafts).")
+    raw = json.loads(eval_receipt_path.read_text(encoding="utf-8"))
+    eval_obj = raw.get("evaluation") if isinstance(raw.get("evaluation"), dict) else raw
+    passed = bool(raw.get("ok") is True and (eval_obj is raw or eval_obj.get("ok") is not False))
+    if "evaluation" not in raw and "passed" in raw:
+        passed = bool(raw.get("passed") is True)
+    eval_ref = raw.get("candidate_digest") or eval_obj.get("candidate_digest") or raw.get("eval_ref") or eval_receipt_path.name
+    if eval_ref is not None:
+        eval_ref = str(eval_ref)[:256]
+    if not passed:
+        if allow_draft_preview:
+            return False, eval_ref, ["draft_preview_eval_not_passed"]
+        raise ValueError("Foundry eval receipt did not pass; export blocked (fail-closed).")
+    return True, eval_ref, []
+
+
+def export_serve_manifest(
+    repo_root: Path,
+    *,
+    eval_receipt_path: Path | None = None,
+    output_path: Path | None = None,
+    template_override: str | None = None,
+    auth_mode_override: str | None = None,
+    force_code_exec: bool = False,
+    force_medical_gate: bool = False,
+    allow_draft_preview: bool = False,
+) -> dict[str, Any]:
+    """Deterministically derive opl.serve_manifest.v1 and stack_profile_projection."""
+    repo_root = repo_root.resolve()
+    pkg_path = repo_root / "opl-package.json"
+    if not pkg_path.is_file():
+        return {"ok": False, "exit_code": 1, "error": "missing_opl_package_json"}
+
+    pkg = json.loads(pkg_path.read_text(encoding="utf-8"))
+    if pkg.get("schema_version") != "opl.package.v2":
+        return {"ok": False, "exit_code": 1, "error": "unsupported_package_schema", "schema_version": pkg.get("schema_version")}
+
+    diag = diagnose_repo(repo_root, probe_runtime=False, strict_behavioral=False)
+    if not diag.get("ok"):
+        return {
+            "ok": False,
+            "exit_code": 1,
+            "error": "diagnose_repo_failed",
+            "findings": [f for f in diag.get("findings") or [] if f.get("severity") == "error"],
+            "broken_refs": diag.get("broken_refs") or [],
+        }
+
+    try:
+        eval_passed, eval_ref, warnings = _read_eval_receipt(eval_receipt_path, allow_draft_preview)
+    except (OSError, ValueError, json.JSONDecodeError) as exc:
+        return {"ok": False, "exit_code": 1, "error": "eval_receipt_gate_failed", "message": str(exc)}
+
+    action_catalog_path = repo_root / "contracts" / "action_catalog.json"
+    action_catalog: Any | None = None
+    if action_catalog_path.is_file():
+        action_catalog = json.loads(action_catalog_path.read_text(encoding="utf-8"))
+    raw_actions: list[dict[str, Any]] = []
+    if isinstance(action_catalog, list):
+        raw_actions = [a for a in action_catalog if isinstance(a, dict)]
+    elif isinstance(action_catalog, dict) and isinstance(action_catalog.get("actions"), list):
+        raw_actions = [a for a in action_catalog["actions"] if isinstance(a, dict)]
+
+    # Scan source inputs for secret or private host leaks before deriving anything.
+    input_leaks = _scan_serve_payload_forbidden(pkg, "opl-package.json") + _scan_serve_payload_forbidden(action_catalog or {}, "action_catalog.json")
+    if input_leaks:
+        return {"ok": False, "exit_code": 1, "error": "forbidden_sensitive_content", "violations": input_leaks}
+
+    actions, action_warnings = _normalize_actions(pkg, action_catalog)
+    warnings.extend(action_warnings)
+
+    ident = pkg.get("identity") or {}
+    pkg_id = str(ident.get("id") or "").strip()
+    pkg_version = str(ident.get("version") or "0.1.0").strip()
+    intent = str(ident.get("intent") or "agent").strip()
+    if not re.match(r"^[a-z0-9]+(?:-[a-z0-9]+)*$", pkg_id):
+        return {"ok": False, "exit_code": 1, "error": "invalid_package_id", "package_id": pkg_id}
+
+    medical_enabled = _detect_medical_gate(pkg, raw_actions, force_medical_gate)
+    code_exec_required = _detect_code_exec_required(pkg, raw_actions, force_code_exec)
+    has_streaming = any(a.get("streaming") for a in actions)
+    has_long_running = any(a.get("long_running") for a in actions)
+
+    # 3.3 deterministic template priority
+    if medical_enabled:
+        recommended_template = "medical-consult"
+        allowed_templates = ["medical-consult", "chat-copilot", "task-report"]
+    elif intent == "channel" or (not has_streaming and not has_long_running and len(raw_actions) > 0 and all(str(a.get("surface") or "").lower() == "api" for a in raw_actions)):
+        recommended_template = "headless-api"
+        allowed_templates = ["headless-api", "task-report"]
+    elif _detect_has_multi_file_artifact_io(raw_actions) or (code_exec_required and not all(a.get("streaming") for a in actions)):
+        recommended_template = "research-studio"
+        allowed_templates = ["research-studio", "task-report", "chat-copilot"]
+    elif has_long_running and not has_streaming:
+        recommended_template = "task-report"
+        allowed_templates = ["task-report", "chat-copilot", "headless-api"]
+    else:
+        recommended_template = "chat-copilot"
+        allowed_templates = ["chat-copilot", "task-report", "research-studio", "headless-api"]
+
+    if template_override is not None:
+        if template_override not in SERVE_WEBUI_TEMPLATES:
+            return {"ok": False, "exit_code": 1, "error": "invalid_template", "template": template_override}
+        selected_template = template_override
+        if selected_template not in allowed_templates:
+            allowed_templates = [selected_template, *allowed_templates]
+    else:
+        selected_template = recommended_template
+
+    # If medical-consult is explicitly chosen, activate medical_review_gate (never weaken).
+    if selected_template == "medical-consult":
+        medical_enabled = True
+
+    # 3.4 auth recommendation
+    has_sensitive_write = any(
+        bool(a.get("mutating") or a.get("write_scope") or a.get("requires_auth"))
+        for a in raw_actions
+    )
+    if medical_enabled or has_sensitive_write:
+        recommended_auth = "invite_code"
+        allowed_auth_modes = ["invite_code", "email_password", "external_oidc"]
+    elif code_exec_required:
+        recommended_auth = "invite_code"
+        allowed_auth_modes = ["invite_code", "email_password", "external_oidc", "public_demo"]
+    else:
+        recommended_auth = "public_demo"
+        allowed_auth_modes = ["public_demo", "invite_code", "email_password", "external_oidc"]
+
+    selected_auth = auth_mode_override or recommended_auth
+    if selected_auth not in SERVE_AUTH_MODES:
+        return {"ok": False, "exit_code": 1, "error": "invalid_auth_mode", "auth_mode": selected_auth}
+    if medical_enabled and selected_auth == "public_demo":
+        return {"ok": False, "exit_code": 1, "error": "medical_gate_forbids_public_demo"}
+
+    quotas = {
+        "max_requests_per_day": 10 if (code_exec_required and selected_auth == "public_demo") else 50,
+        "max_tokens_per_day": 100000,
+        "max_storage_mb_per_user": 100,
+        "max_concurrent_sessions_per_user": 2,
+        "max_upload_mb": 20,
+        "retention_days": 90,
+    }
+    max_exec_seconds = 15 if (code_exec_required and selected_auth == "public_demo") else 30
+    max_memory_mb = 512
+
+    isolation_tier = "tier_b_code_exec" if code_exec_required else "tier_a_shared_process"
+    code_exec_adapter = "constrained_local" if code_exec_required else "none"
+
+    title_zh = _pick_localized(ident.get("name"), "zh-CN", pkg_id)[:120]
+    title_en = _pick_localized(ident.get("name"), "en-US", pkg_id)[:120]
+    summary_zh = _pick_localized(ident.get("summary"), "zh-CN", "")[:500]
+    summary_en = _pick_localized(ident.get("summary"), "en-US", "")[:500]
+
+    branding_core: dict[str, Any] = {
+        "title_zh": title_zh,
+        "title_en": title_en,
+        "summary_zh": summary_zh,
+        "summary_en": summary_en,
+    }
+    if medical_enabled:
+        serve_hints = pkg.get("host_hints", {}).get("serve", {}) if isinstance(pkg.get("host_hints"), dict) else {}
+        disc_zh = str(serve_hints.get("disclaimer_text_zh") or "").strip() if isinstance(serve_hints, dict) else ""
+        disc_en = str(serve_hints.get("disclaimer_text_en") or "").strip() if isinstance(serve_hints, dict) else ""
+        if not disc_zh and not disc_en:
+            disc_zh = _DEFAULT_DISCLAIMER_ZH
+            disc_en = _DEFAULT_DISCLAIMER_EN
+            warnings.append("default_medical_disclaimer_applied")
+        if disc_zh:
+            branding_core["disclaimer_text_zh"] = disc_zh[:1000]
+        if disc_en:
+            branding_core["disclaimer_text_en"] = disc_en[:1000]
+
+    ui_branding = dict(branding_core)
+    icon_ref = ident.get("icon")
+    if isinstance(icon_ref, str) and icon_ref.strip():
+        ui_branding["icon_ref"] = icon_ref.strip()[:256]
+
+    medical_gate = {
+        "enabled": medical_enabled,
+        "disclaimer_required": medical_enabled,
+        "phi_redaction_level": "strict_phi" if medical_enabled else "none",
+        "review_states": list(SERVE_MEDICAL_REVIEW_STATES),
+        "require_human_signoff_before_release": medical_enabled,
+    }
+    persistence = {
+        "root_path": "/var/lib/opl-serve",
+        "tenant_isolation": "directory_and_sqlite_wal",
+        "required_subdirs": ["tenants", "migrations", "audit", "cache"],
+        "backup_before_upgrade": True,
+    }
+
+    runtimes = (pkg.get("dependencies") or {}).get("runtimes") or []
+    runtime_names = {str(r.get("name") or "").lower() for r in runtimes if isinstance(r, dict)}
+    if "python" in runtime_names and "node" in runtime_names:
+        language = "mixed"
+    elif "node" in runtime_names:
+        language = "node"
+    elif "go" in runtime_names:
+        language = "go"
+    else:
+        language = "python"
+
+    entrypoint_kind = "action_catalog" if raw_actions else ("headless_rpc" if intent == "channel" else "agent_stages")
+    pkg_digest = compute_package_digest(repo_root)["digest"]
+
+    stack_profile_projection: dict[str, Any] = {
+        "schema_version": "opl.service_stack_profile.v1",
+        "webui_template": selected_template,
+        "isolation_tier": isolation_tier,
+        "code_exec": {
+            "adapter": code_exec_adapter,
+            "network_egress": "none",
+            "max_exec_seconds": max_exec_seconds,
+            "max_memory_mb": max_memory_mb,
+        },
+        "auth": {
+            "mode": selected_auth,
+            "owner_admin_path": "/_owner_admin",
+            "quotas": quotas,
+            "oidc": {
+                "issuer_url": None,
+                "client_id": None,
+                "client_secret_ref": None,
+            },
+        },
+        "medical_review_gate": medical_gate,
+        "persistence": persistence,
+        "branding": branding_core,
+        "source_manifest_ref": {
+            "schema_version": "opl.serve_manifest.v1",
+            "package_id": pkg_id,
+            "package_version": pkg_version,
+            "package_digest": pkg_digest,
+            "foundry_eval_passed": eval_passed,
+        },
+    }
+
+    manifest: dict[str, Any] = {
+        "schema_version": "opl.serve_manifest.v1",
+        "package": {
+            "id": pkg_id,
+            "version": pkg_version,
+            "intent": intent,
+            "package_digest": pkg_digest,
+            "foundry_eval_ref": eval_ref,
+            "foundry_eval_passed": eval_passed,
+        },
+        "runtime": {
+            "language": language,
+            "min_runtime_abi": "opl-runtime-abi/v1",
+            "entrypoint_kind": entrypoint_kind,
+        },
+        "io_schema": {
+            "primary_action_id": actions[0]["id"],
+            "actions": actions,
+        },
+        "ui": {
+            "recommended_template": selected_template,
+            "allowed_templates": allowed_templates,
+            "branding": ui_branding,
+        },
+        "auth_recommendation": {
+            "recommended_mode": selected_auth,
+            "allowed_modes": allowed_auth_modes,
+            "default_quotas": dict(quotas),
+        },
+        "execution": {
+            "code_exec_required": code_exec_required,
+            "recommended_adapter": code_exec_adapter,
+            "network_egress_policy": "none",
+            "max_exec_seconds": max_exec_seconds,
+            "max_memory_mb": max_memory_mb,
+        },
+        "medical_review_gate": dict(medical_gate),
+        "persistence": dict(persistence),
+        "stack_profile_projection": stack_profile_projection,
+    }
+
+    # Final output fail-closed leak & invariant verification.
+    out_leaks = _scan_serve_payload_forbidden(manifest, "serve_manifest")
+    if out_leaks:
+        return {"ok": False, "exit_code": 1, "error": "forbidden_sensitive_content", "violations": out_leaks}
+
+    target = output_path.resolve() if output_path is not None else (repo_root / "contracts" / "serve_manifest.json")
+    _atomic_write_text(target, json.dumps(manifest, indent=2, ensure_ascii=False) + "\n")
+    return {
+        "ok": True,
+        "exit_code": 0,
+        "output_path": str(target),
+        "warnings": warnings,
+        "manifest": manifest,
+    }
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="OMA v2.4 Autonomous Agent Engineering & Evolution CLI")
     sub = parser.add_subparsers(dest="cmd", required=True)
@@ -1837,6 +2331,16 @@ def main(argv: list[str] | None = None) -> int:
     p_sum = sub.add_parser("summarize-lessons", help="Aggregate cross-agent failure lessons to surface OMA mother-machine upgrades")
     p_sum.add_argument("--ledger", default=None, type=Path)
     p_sum.add_argument("--min-occurrences", default=2, type=int)
+
+    p_exp = sub.add_parser("export-serve-manifest", help="Export validated opl.serve_manifest.v1 and ServiceStackProfile projection")
+    p_exp.add_argument("--repo", required=True, type=Path)
+    p_exp.add_argument("--eval-receipt", default=None, type=Path)
+    p_exp.add_argument("--output", default=None, type=Path)
+    p_exp.add_argument("--template", default=None, choices=list(SERVE_WEBUI_TEMPLATES))
+    p_exp.add_argument("--auth", "--auth-mode", dest="auth", default=None, choices=list(SERVE_AUTH_MODES))
+    p_exp.add_argument("--code-exec", action="store_true")
+    p_exp.add_argument("--medical-review-gate", action="store_true")
+    p_exp.add_argument("--allow-draft-preview", action="store_true")
 
     args = parser.parse_args(argv)
     if args.cmd == "scaffold":
@@ -1892,6 +2396,20 @@ def main(argv: list[str] | None = None) -> int:
         )
         print(json.dumps(res, indent=2, ensure_ascii=False))
         return 0
+
+    if args.cmd == "export-serve-manifest":
+        res = export_serve_manifest(
+            args.repo,
+            eval_receipt_path=args.eval_receipt,
+            output_path=args.output,
+            template_override=args.template,
+            auth_mode_override=args.auth,
+            force_code_exec=args.code_exec,
+            force_medical_gate=args.medical_review_gate,
+            allow_draft_preview=args.allow_draft_preview,
+        )
+        print(json.dumps(res, indent=2, ensure_ascii=False))
+        return int(res.get("exit_code", 0 if res["ok"] else 1))
 
     res = summarize_lessons(ledger_path=args.ledger, min_occurrences=args.min_occurrences)
     print(json.dumps(res, indent=2, ensure_ascii=False))
