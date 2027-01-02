@@ -2,7 +2,7 @@
 
 Owner: `oma` (`opl-meta-agent`)
 Purpose: `serve_manifest_and_harness_ssot`
-State: `active_target_reference`（现状与规划已显式区分；Schema `contracts/serve-manifest.v1.schema.json` 与导出子命令属 Phase C.1 规划交付物）
+State: `active_ssot`（OMA 侧 Phase C.1 交付物 `contracts/serve-manifest.v1.schema.json`、`export-serve-manifest` 与单元测试已随 PR `#31` (`d8a884f`) 与 PR `#32` (`94aef80`) 合入 `main`；下游 `one-person-lab-cloud` Phase C.1 剩余接线与 Phase C.2 联动规划已分节显式区分）
 Paired downstream spec: `one-person-lab-cloud:docs/product/serve-modular-service-docker-ssot.md`（契约 `opl.serve_manifest.v1` ↔ `opl.service_stack_profile.v1` 严格对齐）
 
 本文档定义 `serve_manifest.v1` 的规范 Schema、从已通过 `opl foundry eval` 的 `opl.package.v2` 与 `contracts/action_catalog.json` 确定性推导各项服务参数的映射规则，以及 OMA → `OPL Serve` BuildKit（3+1 冻结输入）的一键衔接链路。
@@ -11,16 +11,23 @@ Paired downstream spec: `one-person-lab-cloud:docs/product/serve-modular-service
 
 ## 1. 现状、规划与权责边界
 
-### 1.1 现状与规划
+### 1.1 现状（已落地）与下一阶段衔接规划
 
-- **当前已实现（`main` 基线）**：
-  - 根清单 `opl-package.json` 采用 `opl.package.v2`；
-  - `scripts/oma_toolkit.py` 已实现 `scaffold`、`adopt-repo`、`diagnose-repo`、`verify-agent`（内部驱动 `opl foundry eval` 与基线对比）、`record-lesson`、`summarize-lessons`；
-  - 业务包可通过 `contracts/action_catalog.json` 声明 `execution_scope` 等动作契约（见 [architecture.md](./architecture.md#hosted-work-item-registration)）。
-- **Phase C.1 规划交付（Stage 2 落地）**：
-  - 新增 `contracts/serve-manifest.v1.schema.json`（`$id: "urn:opl:serve-manifest:v1"`，`schema_version: "opl.serve_manifest.v1"`）；
-  - 在 `scripts/oma_toolkit.py` 中新增纯确定性导出命令 `export-serve-manifest`（生成目标包内 `contracts/serve_manifest.json` 或输出到指定路径），并附完整单元测试；
-  - 不新增第二个公开 OMA action，严格遵守 [invariants.md](./invariants.md) 第 1、2、3、4、7、13 条。
+- **OMA 本仓已落地（`main` 基线，PR `#31` `d8a884f` & PR `#32` `94aef80`）**：
+  - 根清单 `opl-package.json` 采用 `opl.package.v2`；业务包可通过 `contracts/action_catalog.json` 声明 `execution_scope` 等动作契约（见 [architecture.md](./architecture.md#hosted-work-item-registration)）；
+  - [contracts/serve-manifest.v1.schema.json](../contracts/serve-manifest.v1.schema.json)（`$id: "urn:opl:serve-manifest:v1"`，`schema_version: "opl.serve_manifest.v1"`）已合入 `main`，定义完整 JSON Schema 及下游投影 `stack_profile_projection`（`opl.service_stack_profile.v1`）；
+  - [scripts/oma_toolkit.py](../scripts/oma_toolkit.py) 已实现 `scaffold`、`adopt-repo`、`diagnose-repo`、`verify-agent`、`record-lesson`、`summarize-lessons`，并已落地确定性导出命令 `export-serve-manifest`（默认输出目标包内 `contracts/serve_manifest.json`）；
+  - [tests/serve-manifest.test.mjs](../tests/serve-manifest.test.mjs) 已落地并通过全量回归，覆盖 Schema 枚举一致性、4+1 模板确定性推导、医疗门控 `strict_phi` 与禁 `public_demo`、`tier_b_code_exec`、eval receipt 门禁与敏感内容/宿主机泄露 fail-closed 拦截；
+  - 严格遵守 [invariants.md](./invariants.md) 第 1、2、3、4、7、13 条：未新增第二个公开 OMA action，不写入云端版本 ID、密钥或集群状态。
+- **下一阶段跨仓衔接规划（下游 `one-person-lab-cloud` Phase C.1 剩余接线 → Phase C.2）**：
+  - **Phase C.1 剩余 Cloud 接线（`one-person-lab-cloud`，OMA 契约已就绪）**：
+    - 下游 `one-person-lab-cloud` 已落地 `docs/spec/service-stack-profile.v1.schema.json`、`services/build/internal/build/stack_profile.go`（`BuildInputDigestWithProfile` / `FixedDockerfileWithProfile` 单元测试通过）与 `runtime/serve-stack/` 基础模块；
+    - 尚待完成的 Cloud 主链路接线：`packages/contracts/proto/internal.proto` 追加可选 `service_stack_profile` 与 digest 字段、`services/capability/catalog/build_input.go` & `services/build/internal/build/runner.go` 将 3+1 Profile 接入线上 `SnapshotDigest` 与 BuildKit、`services/serve/internal/delivery/{tke_adapter.go,access.go}` 挂载 `/var/lib/opl-serve/` 与 `/_owner_admin` 票据边界、`webui/cloud-agent/` 4+1 前端模板页面打包。
+  - **Phase C.2 联动演进（OPL Console 发布向导 + TKE 旁挂 `opensandbox_fabric`）**：
+    - `OPL Console` 积木式发布向导导入 OMA 导出的 `serve_manifest.json`（读取 `stack_profile_projection` 预填表单，支持选择 4+1 模板、鉴权模式、配额与 Tier A/B 隔离档位，Cloud 侧以自身 `publicjson.Marshal` 重新校验并冻结）；
+    - TKE 同 Workspace Namespace 旁挂 `eklet` Super Node OpenSandbox Pod（`services/fabric/internal/fabric/` `opensandbox_fabric` 适配器，复用 `PodSecurityGroup` + `eNP` 隔离、idle TTL 自动回收与孤儿 Pod 清扫），并补齐 `research-studio` 完整模板；
+    - 落地 Console 签发 `/_owner_admin` 一次性 SSO 票据及 Tier B 执行秒数精确计量归口（`services/serve/` → `services/workspace/` / `services/ledger/`）；
+    - OMA 在 Phase C.1 剩余接线与 Phase C.2 中均保持“纯语义导出层”定位（Schema 已预留 `code_exec.adapter: "opensandbox_fabric"` 供 Console 切换），不持有任何云端版本指针、凭证、计量账本或集群运行时状态。
 
 ### 1.2 权责边界（严守 [invariants.md](./invariants.md)）
 
@@ -34,7 +41,7 @@ Paired downstream spec: `one-person-lab-cloud:docs/product/serve-modular-service
 
 ## 2. `serve_manifest.v1` JSON 契约规范
 
-目标 Schema 路径：`contracts/serve-manifest.v1.schema.json`（Phase C.1 落地）；默认导出产物路径：目标 Agent 包内 `contracts/serve_manifest.json`。
+规范 Schema 路径：[contracts/serve-manifest.v1.schema.json](../contracts/serve-manifest.v1.schema.json)（已随 PR `#32` 落地）；默认导出产物路径：目标 Agent 包内 `contracts/serve_manifest.json`。
 
 ```json
 {
@@ -226,7 +233,7 @@ Paired downstream spec: `one-person-lab-cloud:docs/product/serve-modular-service
 
 映射规则：
 - `code_exec_required == false` → `isolation_tier: "tier_a_shared_process"`，`code_exec.adapter: "none"`；
-- `code_exec_required == true` → `isolation_tier: "tier_b_code_exec"`，Phase C.1 默认 `code_exec.adapter: "constrained_local"`（无网受限子进程，禁 DinD）；部署到支持 OpenSandbox 的 `tencent-tke-serverless` 集群时，开发者可在 Cloud Console / Build 冻结前切换为 `"opensandbox_fabric"`（Phase C.2）。
+- `code_exec_required == true` → `isolation_tier: "tier_b_code_exec"`，OMA 默认导出 `code_exec.adapter: "constrained_local"`（无网受限子进程，禁 DinD；Schema 已预留 `"opensandbox_fabric"`）；部署到支持 OpenSandbox 的 `tencent-tke-serverless` 集群时，开发者可在 OPL Console 向导 / Build 冻结前切换为 `"opensandbox_fabric"`（Phase C.2）。
 
 ### 3.3 默认 WebUI 模板推导（4+1 标准化目录）
 
@@ -267,36 +274,39 @@ Paired downstream spec: `one-person-lab-cloud:docs/product/serve-modular-service
 2. [OMA]   python3 scripts/oma_toolkit.py verify-agent --repo <pkg_dir> --require-behavioral-cases
            (等价底层门禁: opl foundry eval <pkg_dir> 通过并产出 candidate_digest / eval ref)
 3. [OMA]   python3 scripts/oma_toolkit.py export-serve-manifest --repo <pkg_dir> --eval-receipt <eval.json>
-           (Phase C.1 新增) → 产出 contracts/serve_manifest.json（含 stack_profile_projection）
-           → 同时打包标准 ZIP（compute_package_digest 校验零符号链接、零密钥、零违禁文件）
+           (已落地，PR #32) → 产出 contracts/serve_manifest.json（含 stack_profile_projection）
+           → 由 Package 构建校验（compute_package_digest 校验零符号链接、零密钥、零违禁文件）
 4. [Cloud] 上传 Package ZIP → Capability 登记不可变 PackageVersionId
            选定批准的 RuntimeVersionId + 对应 4+1 WebuiVersionId
-           载入 serve_manifest.json.stack_profile_projection（可经 Console 收紧配额/鉴权/Tier B 适配器）
+           载入 serve_manifest.json.stack_profile_projection（Phase C.2 Console 向导将导入预填，可收紧配额/鉴权/切换 opensandbox_fabric）
 5. [Cloud] Build 按 3+1 输入计算 SnapshotDigest（publicjson.Marshal）
            单一参数化 FixedDockerfile (--network=none) 写入 /etc/opl-serve/stack-profile.json
-           推送不可变 OCI digest → Serve 单槽交付至 Workspace
+           推送不可变 OCI digest → Serve 单槽交付至 Workspace（待 Phase C.1 剩余 Cloud 主链路接线合入）
 6. [Cloud] 运行时挂载 /var/lib/opl-serve/（service.db + auth.db + tenants/<uid>/）
            开启 serve-auth-kit + /_owner_admin + Workspace Entitlement Gate
+           （Phase C.2 联动 Console /_owner_admin 一次性 SSO 票据、TKE 旁挂 opensandbox_fabric 与执行秒数计量）
 ```
 
-### 与既有 `oma_toolkit.py` 的对接方式（Phase C.1）
+### 与既有 `oma_toolkit.py` 的实现对接（已落地）
 
-复用 [scripts/oma_toolkit.py](../scripts/oma_toolkit.py) 现有原语，不引入平行脚本仓库：
+已直接复用 [scripts/oma_toolkit.py](../scripts/oma_toolkit.py) 现有原语，未引入平行脚本仓库：
 - `compute_package_digest(repo_root)`：直接复用，填充 `package.package_digest`；
 - `_atomic_write_text(...)`：原子写入 `contracts/serve_manifest.json`；
 - `diagnose_repo(...)`：导出前强制确认 `ok == True` 且无 broken refs / 未实现假 `ok: true`；
-- `export-serve-manifest` 命令行参数规划：
+- `export-serve-manifest` 命令行参数（已实现）：
   - `--repo <dir>`（必填）
   - `--eval-receipt <file>`（推荐；未传时仅在 `--allow-draft-preview` 下导出草稿清单）
   - `--output <file>`（默认 `<repo>/contracts/serve_manifest.json`）
   - `--template <id>`（可选收紧/覆盖，禁止弱化 `medical_review_gate`）
-  - `--auth-mode <mode>`（可选覆盖）
+  - `--auth` / `--auth-mode <mode>`（可选覆盖，若启用 `medical_review_gate` 则强制拦截 `public_demo`）
   - `--code-exec` / `--medical-review-gate`（可选显式开启）
   - `--allow-draft-preview`（仅本地联调，生产 BuildKit 拒绝 `foundry_eval_passed: false`）
 
 ---
 
-## 5. 双仓契约一致性校验清单（Phase C.1 验收门禁）
+## 5. 双仓契约一致性校验清单（已对齐基线与后续门禁）
+
+OMA 侧 `tests/serve-manifest.test.mjs` 与 `one-person-lab-cloud` 侧 `docs/spec/service-stack-profile.v1.schema.json` / `services/build/internal/build/stack_profile.go` 已按本清单完成第一轮契约对齐；下游后续推进 Phase C.1 剩余主链路接线（`internal.proto`、`build_input.go`、`runner.go`、`tke_adapter.go`、`webui/cloud-agent`）与 Phase C.2（Console 向导、`opensandbox_fabric`、执行秒数计量、`/_owner_admin` 一次性 SSO 票据）时须持续满足下表全部约束：
 
 | 契约项 | `opl-meta-agent`（本仓） | `one-person-lab-cloud` | 必须一致 |
 | --- | --- | --- | --- |
